@@ -35,6 +35,8 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    // Motore compresso: APK da scaricare molto più piccolo.
+    packaging { jniLibs { useLegacyPackaging = true } }
     lint { checkReleaseBuilds = false }
 }
 

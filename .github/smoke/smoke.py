@@ -1,0 +1,58 @@
+"""Prova dal vivo: segue un giornale, installa un'estensione, legge un articolo. Salva le schermate."""
+import re, subprocess, sys, time, xml.etree.ElementTree as ET, os
+PKG = "it.albyrss.app"
+os.makedirs("shots", exist_ok=True)
+n = 0
+def adb(*a, **k): return subprocess.run(["adb", *a], capture_output=True, timeout=90, **k).stdout
+def sh(c): return adb("shell", c).decode("utf8", "replace")
+def nodes():
+    for _ in range(4):
+        sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml")
+        x = sh("cat /sdcard/u.xml")
+        try: return [e.attrib for e in ET.fromstring(x[x.index("<?xml"):].strip().encode()).iter("node")]
+        except Exception: time.sleep(1)
+    return []
+def texts(): return [t for d in nodes() for t in (d["text"] or d["content-desc"],) if t]
+def shot(name):
+    global n; n += 1
+    open(f"shots/{n:02d}-{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+    print(f"== {n:02d}-{name}:", " | ".join(texts())[:1500], flush=True)
+def tap_node(d):
+    a, b, c, e = map(int, re.findall(r"\d+", d["bounds"])); sh(f"input tap {(a+c)//2} {(b+e)//2}")
+def tap(text, idx=0, wait=20):
+    end = time.time() + wait
+    while time.time() < end:
+        m = [d for d in nodes() if text in (d["text"], d["content-desc"])]
+        if len(m) > idx: tap_node(m[idx]); time.sleep(1.5); return True
+        time.sleep(1)
+    print("NON TROVATO:", text, flush=True); shot("manca"); return False
+def wait_text(rx, wait):
+    end = time.time() + wait
+    while time.time() < end:
+        if any(re.search(rx, t) for t in texts()): return True
+        time.sleep(1.5)
+    return False
+def share(t): sh(f"am start -n {PKG}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{t}'"); time.sleep(3)
+
+sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8); shot("avvio")
+share("https://www.ilpost.it/feed/"); shot("aggiungi"); tap("Follow"); time.sleep(8); shot("aggiunto")
+tap("Back"); time.sleep(2); shot("lista")
+tap("Open menu"); shot("menu"); tap("Extensions"); time.sleep(10); shot("estensioni")
+tap("Install"); ok = wait_text("^Add .*\\?$", 60); shot("permessi")
+if ok: tap("Allow"); time.sleep(12); shot("installata")
+tap("Back")
+art = [d for d in nodes() if d["text"] and int(re.findall(r"\d+", d["bounds"])[1]) > 250]
+if art: tap_node(art[0])
+time.sleep(1); shot("preparazione")
+done = wait_text("^Open web page$|could not be extracted", 45)
+time.sleep(2); shot("articolo"); 
+sh("input swipe 500 1500 500 500 300"); time.sleep(1); shot("articolo-sotto")
+tap("Web page"); time.sleep(10); shot("pagina-web")
+tap("Extensions"); time.sleep(1); shot("menu-estensioni")
+ext = [d for d in nodes() if d["text"] and "Origin" in d["text"] or "Ad" in d["text"]]
+if ext: tap_node(ext[0]); time.sleep(6); shot("popup"); sh("input keyevent 4"); time.sleep(1)
+sh(f"cmd locale set-app-locales {PKG} --locales it"); sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(6); shot("italiano")
+share("r/italy"); tap("Segui"); time.sleep(4); tap("Indietro"); tap("Apri il menu"); shot("menu-reddit"); tap("r/italy"); time.sleep(12); shot("reddit")
+log = adb("logcat", "-d").decode("utf8", "replace")
+print("== CRASH:", "\n".join(re.findall(r".*(?:FATAL EXCEPTION|AndroidRuntime: ).*", log)[:60]))
+print("== GECKO:", "\n".join([l for l in log.splitlines() if "reader@" in l or "WebExtension" in l][:20]))
