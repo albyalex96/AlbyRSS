@@ -1,5 +1,6 @@
 """Prova dal vivo: segue un giornale, installa un'estensione, legge un articolo. Salva le schermate."""
-import re, subprocess, sys, time, xml.etree.ElementTree as ET, os
+import base64, io, re, subprocess, sys, time, xml.etree.ElementTree as ET, os
+from PIL import Image
 PKG = "it.albyrss.app"
 os.makedirs("shots", exist_ok=True)
 n = 0
@@ -16,6 +17,8 @@ def texts(): return [t for d in nodes() for t in (d["text"] or d["content-desc"]
 def shot(name):
     global n; n += 1
     open(f"shots/{n:02d}-{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+    im = Image.open(f"shots/{n:02d}-{name}.png").convert("RGB"); im.thumbnail((420, 940)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
+    print(f"@@IMG {n:02d}-{name} " + base64.b64encode(b.getvalue()).decode())
     print(f"== {n:02d}-{name}:", " | ".join(texts())[:1500], flush=True)
 def tap_node(d):
     a, b, c, e = map(int, re.findall(r"\d+", d["bounds"])); sh(f"input tap {(a+c)//2} {(b+e)//2}")
@@ -34,7 +37,10 @@ def wait_text(rx, wait):
     return False
 def share(t): sh(f"am start -n {PKG}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{t}'"); time.sleep(3)
 
-sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8); shot("avvio")
+sh("settings put global hide_error_dialogs 1; input keyevent 82"); time.sleep(20)
+for t in ("Wait", "Close app"):
+    for d in [d for d in nodes() if d["text"] == t][:1]: tap_node(d)
+sh(f"am start -n {PKG}/.MainActivity"); time.sleep(12); shot("avvio")
 share("https://www.ilpost.it/feed/"); shot("aggiungi"); tap("Follow"); time.sleep(8); shot("aggiunto")
 tap("Back"); time.sleep(2); shot("lista")
 tap("Open menu"); shot("menu"); tap("Extensions"); time.sleep(10); shot("estensioni")
@@ -49,10 +55,10 @@ time.sleep(2); shot("articolo");
 sh("input swipe 500 1500 500 500 300"); time.sleep(1); shot("articolo-sotto")
 tap("Web page"); time.sleep(10); shot("pagina-web")
 tap("Extensions"); time.sleep(1); shot("menu-estensioni")
-ext = [d for d in nodes() if d["text"] and "Origin" in d["text"] or "Ad" in d["text"]]
+ext = [d for d in nodes() if "Origin" in d["text"] or "Ad" in d["text"]]
 if ext: tap_node(ext[0]); time.sleep(6); shot("popup"); sh("input keyevent 4"); time.sleep(1)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(6); shot("italiano")
 share("r/italy"); tap("Segui"); time.sleep(4); tap("Indietro"); tap("Apri il menu"); shot("menu-reddit"); tap("r/italy"); time.sleep(12); shot("reddit")
 log = adb("logcat", "-d").decode("utf8", "replace")
-print("== CRASH:", "\n".join(re.findall(r".*(?:FATAL EXCEPTION|AndroidRuntime: ).*", log)[:60]))
+print("== CRASH:", "\n".join(re.findall(r".*(?: E AndroidRuntime|ANR in).*", log)[:60]))
 print("== GECKO:", "\n".join([l for l in log.splitlines() if "reader@" in l or "WebExtension" in l][:20]))

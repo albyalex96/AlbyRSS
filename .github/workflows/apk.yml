@@ -1,6 +1,8 @@
 name: APK
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
+    paths-ignore: [".github/smoke/**", ".github/workflows/smoke.yml", "README.md"]
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: { group: apk, cancel-in-progress: true }
