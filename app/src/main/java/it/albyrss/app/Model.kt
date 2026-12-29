@@ -108,13 +108,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { withContext(Dispatchers.IO) { store.markAllRead(f) }; message = str(R.string.marked_all); load() }
     }
 
-    fun add(input: String, folder: String, done: (Boolean) -> Unit) {
+    /** [done] riceve il testo dell'errore, oppure null se è andata bene. */
+    fun add(input: String, folder: String, done: (String?) -> Unit) {
         viewModelScope.launch {
-            val ok = try {
-                message = str(R.string.added, Sync.add(store, input, folder)); true
-            } catch (e: Exception) { message = e.text(getApplication()); false }
+            val error = try {
+                message = str(R.string.added, Sync.add(store, input, folder)); null
+            } catch (e: Exception) { e.text(getApplication()) }
             load()
-            done(ok)
+            done(error)
         }
     }
 

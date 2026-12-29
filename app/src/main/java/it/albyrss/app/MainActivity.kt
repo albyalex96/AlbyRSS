@@ -23,10 +23,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.filterNotNull
 
 private val Light = lightColorScheme(
     primary = Color(0xFFA8480F), onPrimary = Color.White, primaryContainer = Color(0xFFFFDCC8), onPrimaryContainer = Color(0xFF3A1400),
@@ -77,8 +79,8 @@ class MainActivity : ComponentActivity() {
 @androidx.compose.runtime.Composable
 private fun Root(m: AppModel) {
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(m.message) {
-        m.message?.let { m.message = null; snack.showSnackbar(it) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { m.message }.filterNotNull().collect { m.message = null; snack.showSnackbar(it) }
     }
     // Un'estensione chiede di aprire una pagina.
     LaunchedEffect(Gecko.openRequest) {

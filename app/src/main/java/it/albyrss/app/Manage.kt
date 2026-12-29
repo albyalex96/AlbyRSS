@@ -103,7 +103,11 @@ fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad -
     var text by remember { mutableStateOf(initial) }
     var folder by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
-    fun add(url: String, then: () -> Unit = {}) { busy = url; m.add(url, folder) { ok -> busy = null; if (ok) then() } }
+    var error by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun add(url: String, then: () -> Unit = {}) {
+        busy = url; error = null
+        m.add(url, folder) { e -> busy = null; if (e == null) then() else error = url to e }
+    }
     LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding()) {
         item {
             Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
@@ -112,6 +116,7 @@ fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad -
                 Button(onClick = { add(text) { text = "" } }, Modifier.fillMaxWidth(), enabled = text.isNotBlank() && busy == null) {
                     if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.follow))
                 }
+                error?.takeIf { e -> NEWSPAPERS.none { it.url == e.first } || e.first == text }?.let { Text(it.second, color = MaterialTheme.colorScheme.error) }
                 Text(stringResource(R.string.reddit_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Section(R.string.suggested)
@@ -120,7 +125,10 @@ fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad -
             val has = m.feeds.any { it.url == s.url }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 FeedBadge(s.name, 32)
-                Text(s.name, Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(s.name)
+                    error?.takeIf { it.first == s.url }?.let { Text(it.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
                 OutlinedButton(onClick = { add(s.url) }, enabled = !has && busy == null) {
                     if (busy == s.url) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text(stringResource(if (has) R.string.following else R.string.follow))
