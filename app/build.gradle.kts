@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "it.albyrss.app"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "it.albyrss.app"
