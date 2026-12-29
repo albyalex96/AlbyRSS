@@ -107,6 +107,7 @@ fun ReaderScreen(m: AppModel, start: Int) {
     var index by remember { mutableIntStateOf(start) }
     val a = m.articles.getOrNull(index)
     if (a == null) { LaunchedEffect(Unit) { m.back() }; return }
+    DisposableEffect(index) { m.readingIndex = index; onDispose { m.readingIndex = null } }
     key(a.id) { ReaderPage(m, a, if (index < m.articles.lastIndex) ({ index++ }) else null) }
 }
 
@@ -131,6 +132,8 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
 
     // 1. testo già elaborato → subito; 2. pagina in sottofondo con le estensioni; 3. testo del feed.
     LaunchedEffect(attempt) {
+        // Se è già in preparazione, si aspetta quella invece di ricominciare.
+        while (attempt == 0 && a.id in Prefetch.active) delay(100)
         val (feedHtml, saved) = withContext(Dispatchers.IO) { m.store.bodies(a.id) }
         if (saved != null && attempt == 0) {
             content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", false) }
@@ -144,10 +147,10 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
             val got = arrived?.getOrNull()
             if (got != null) {
                 val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
-                val size = blocks.sumOf { if (it is Block.Text) plainText(it.html).length else 0 }
-                if (size >= 200 || size >= plainText(feedHtml).length) {
+                if (goodEnough(blocks, feedHtml)) {
                     content = Content(blocks, got.byline, false)
                     withContext(Dispatchers.IO) { m.store.saveFull(a.id, got.html) }
+                    m.markReady(a.id)
                     return@LaunchedEffect
                 }
             }

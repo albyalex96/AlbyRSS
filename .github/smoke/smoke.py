@@ -54,32 +54,23 @@ for i in range(1, 9):
         shot("aggiunti-tutti"); break
 print("== FEED:", " | ".join(texts()))
 tap("Back"); time.sleep(2); shot("lista")
-tap("Open menu"); shot("menu"); tap("Extensions"); time.sleep(10); shot("estensioni")
-share("https://addons.mozilla.org/it/firefox/addon/ublock-origin/"); shot("estensione-da-link")
-tap("Install"); ok = wait_text("^Add .*\\?$", 60); shot("permessi")
-if ok: tap("Allow"); time.sleep(12); shot("installata")
-def load(name):
-    tap("Load from a file (.xpi)"); time.sleep(3)
-    if not wait_text("^" + re.escape(name) + "$", 4): tap("Show roots", wait=5); tap("Downloads", wait=5) or tap("Download", wait=5)
-    tap(name); r = wait_text("^Add .*\\?$|signed|not a Firefox|Chrome|failed|compatible", 25); shot("file-" + name[:6]); return r
-load("firmata.xpi")
-tap("Allow"); time.sleep(8); shot("file-installata"); tap("Close", wait=5); time.sleep(1)
-load("nonfirmata.xpi")
-if wait_text("^Allow$", 2): tap("Allow"); time.sleep(8); shot("nonfirmata-dopo")
-load("falsa.xpi")
-tap("Back"); tap("Back")
-art = [d for d in nodes() if d["text"] and int(re.findall(r"\d+", d["bounds"])[1]) > 250]
-if art: tap_node(art[0])
-time.sleep(1); shot("preparazione")
-done = wait_text("^Open web page$|could not be extracted", 45)
-time.sleep(2); shot("articolo"); 
-sh("input swipe 500 1500 500 500 300"); time.sleep(1); shot("articolo-sotto")
-tap("Web page"); time.sleep(10); shot("pagina-web")
-tap("Extensions"); time.sleep(1); shot("menu-estensioni")
-ext = [d for d in nodes() if "Origin" in d["text"] or "Ad" in d["text"]]
-if ext: tap_node(ext[0]); time.sleep(6); shot("popup"); sh("input keyevent 4"); time.sleep(1)
-sh(f"cmd locale set-app-locales {PKG} --locales it"); sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(6); shot("italiano")
-share("r/italy"); tap("Segui"); time.sleep(4); tap("Indietro"); tap("Apri il menu"); shot("menu-reddit"); tap("r/italy"); time.sleep(12); shot("reddit")
+share("https://addons.mozilla.org/it/firefox/addon/ublock-origin/")
+tap("Install"); wait_text("^Allow$", 60); tap("Allow"); time.sleep(8); tap("Back")
+# Aggiornamento dalla versione precedente: feed ed estensioni devono restare.
+print("== AGGIORNAMENTO:", adb("install", "-r", "app.apk").decode().strip(), flush=True)
+sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8); shot("aggiornata")
+def ready(): return [d for d in nodes() if d["content-desc"] == "Ready to read"]
+for k in range(12):
+    time.sleep(12); r = len(ready()); print("== PRONTI a schermo dopo", (k + 1) * 12, "s:", r, flush=True)
+    if r >= 4: break
+shot("pronti")
+sh("svc wifi disable; svc data disable"); time.sleep(4)
+r = ready()
+if r: tap_node(r[0]); time.sleep(2); shot("articolo-senza-rete")
+tap("Next article"); time.sleep(2); shot("successivo-senza-rete")
+sh("svc wifi enable; svc data enable"); tap("Back"); tap("Open menu"); tap("Extensions"); time.sleep(4); shot("estensioni"); tap("Back")
+tap("Open menu"); tap("Settings"); sh("input swipe 500 1700 500 700 300"); time.sleep(1); shot("impostazioni")
+print("== MEMORIA:", sh(f"dumpsys meminfo {PKG} | grep 'TOTAL PSS'"))
 log = adb("logcat", "-d").decode("utf8", "replace")
 print("== CRASH:", "\n".join(re.findall(r".*(?: E AndroidRuntime|ANR in).*", log)[:60]))
 print("== GECKO:", "\n".join([l for l in log.splitlines() if "reader@" in l or "WebExtension" in l][:20]))

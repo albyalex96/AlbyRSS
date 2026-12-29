@@ -111,5 +111,13 @@
     <string name="from_link_hint">addons.mozilla.org page or .xpi file</string>
     <string name="from_file">Load from a file (.xpi)</string>
     <string name="err_ext_file">This file is not a Firefox extension (.xpi)</string>
+    <string name="prefetch">Prepare articles in advance</string>
+    <string name="prefetch_body">Unread articles go through your extensions before you open them, so they appear right away. Uses data and battery.</string>
+    <string name="prefetch_off">Off</string>
+    <string name="prefetch_wifi">On Wi-Fi only</string>
+    <string name="prefetch_always">On mobile data too</string>
+    <string name="prefetch_count">How many articles</string>
+    <string name="n_articles">%1$d articles</string>
+    <string name="ready">Ready to read</string>
     <string name="ext_added">Extension installed</string>
 </resources>

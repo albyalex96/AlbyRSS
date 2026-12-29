@@ -121,7 +121,7 @@ object Gecko {
 
     fun install(ctx: Context, url: String, method: String = WebExtensionController.INSTALLATION_METHOD_MANAGER, done: (String?) -> Unit) {
         runtime(ctx).webExtensionController.install(url, method).accept(
-            { reload(); done(null) },
+            { changed(ctx); reload(); done(null) },
             { e ->
                 val code = (e as? WebExtension.InstallException)?.code
                 done(ctx.getString(when (code) {
@@ -133,13 +133,21 @@ object Gecko {
         )
     }
 
-    fun setEnabled(e: WebExtension, on: Boolean) {
-        val c = _runtime?.webExtensionController ?: return
-        val src = WebExtensionController.EnableSource.USER
-        (if (on) c.enable(e, src) else c.disable(e, src)).accept({ reload() }, { reload() })
+    /** Aumenta quando i testi già preparati sono stati scartati. */
+    var changes by mutableIntStateOf(0)
+        private set
+    private fun changed(ctx: Context) {
+        val app = ctx.applicationContext
+        Thread { Store.get(app).clearPrepared(); android.os.Handler(android.os.Looper.getMainLooper()).post { changes++ } }.start()
     }
 
-    fun uninstall(e: WebExtension) { _runtime?.webExtensionController?.uninstall(e)?.accept({ reload() }, { reload() }) }
+    fun setEnabled(ctx: Context, e: WebExtension, on: Boolean) {
+        val c = _runtime?.webExtensionController ?: return
+        val src = WebExtensionController.EnableSource.USER
+        (if (on) c.enable(e, src) else c.disable(e, src)).accept({ changed(ctx); reload() }, { reload() })
+    }
+
+    fun uninstall(ctx: Context, e: WebExtension) { _runtime?.webExtensionController?.uninstall(e)?.accept({ changed(ctx); reload() }, { reload() }) }
 
     fun withReader(f: (WebExtension?) -> Unit) = when {
         reader != null -> f(reader)
@@ -154,7 +162,7 @@ data class Extracted(val title: String, val byline: String, val html: String)
  * Una scheda del browser interno. Con [onArticle] fa anche da "lettore": quando la
  * pagina è pronta ed elaborata dalle estensioni, ne consegna il testo (null = niente da estrarre).
  */
-class Tab(private val ctx: Context, private val onArticle: ((Extracted?) -> Unit)? = null) {
+class Tab(private val ctx: Context, private val interactive: Boolean = true, private val onArticle: ((Extracted?) -> Unit)? = null) {
     private val rt = Gecko.runtime(ctx)
     var url by mutableStateOf(""); private set
     var title by mutableStateOf(""); private set
@@ -182,8 +190,10 @@ class Tab(private val ctx: Context, private val onArticle: ((Extracted?) -> Unit
             // Una sola scheda: i link "in nuova finestra" si aprono qui.
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? { session.loadUri(uri); return null }
         }
-        s.promptDelegate = Prompts(ctx)
+        if (interactive) s.promptDelegate = Prompts(ctx)
         s.open(rt)
+        // Senza una vista attaccata la pagina verrebbe rallentata.
+        if (!interactive) s.setActive(true)
     }
 
     fun load(target: String) {
@@ -209,7 +219,7 @@ class Tab(private val ctx: Context, private val onArticle: ((Extracted?) -> Unit
     }
 
     private fun start(target: String) {
-        rt.webExtensionController.setTabActive(session, true)
+        if (interactive) rt.webExtensionController.setTabActive(session, true)
         session.loadUri(target)
     }
 
@@ -220,7 +230,7 @@ class Tab(private val ctx: Context, private val onArticle: ((Extracted?) -> Unit
     fun close() {
         if (closed) return
         closed = true
-        rt.webExtensionController.setTabActive(session, false)
+        if (interactive) rt.webExtensionController.setTabActive(session, false)
         session.close()
     }
 }

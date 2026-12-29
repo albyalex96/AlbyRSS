@@ -39,8 +39,11 @@ data class Feed(
 
 data class Article(
     val id: Long, val feedId: Long, val feedTitle: String, val title: String, val link: String, val summary: String,
-    val image: String?, val author: String?, val published: Long, val read: Boolean, val starred: Boolean,
+    val image: String?, val author: String?, val published: Long, val read: Boolean, val starred: Boolean, val ready: Boolean,
 )
+
+/** Articolo ancora da preparare. */
+data class Pending(val id: Long, val link: String)
 
 sealed interface Filter {
     data object All : Filter
@@ -49,7 +52,7 @@ sealed interface Filter {
     data class OfFeed(val id: Long) : Filter
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 1) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 2) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -61,11 +64,14 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         db.execSQL("""CREATE TABLE items(id INTEGER PRIMARY KEY, feed_id INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
             guid TEXT NOT NULL, title TEXT NOT NULL, link TEXT NOT NULL, summary TEXT NOT NULL, html TEXT NOT NULL,
             full TEXT, image TEXT, author TEXT, published INTEGER NOT NULL, seen INTEGER NOT NULL,
-            read INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0, UNIQUE(feed_id, guid))""")
+            read INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0,
+            tried INTEGER NOT NULL DEFAULT 0, UNIQUE(feed_id, guid))""")
         db.execSQL("CREATE INDEX items_date ON items(published DESC)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
+        if (old < 2) db.execSQL("ALTER TABLE items ADD COLUMN tried INTEGER NOT NULL DEFAULT 0")
+    }
 
     private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
 
@@ -94,12 +100,12 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
             args += q; args += q
         }
         return readableDatabase.rawQuery(
-            """SELECT i.id, i.feed_id, f.title, i.title, i.link, i.summary, i.image, i.author, i.published, i.read, i.starred
+            """SELECT i.id, i.feed_id, f.title, i.title, i.link, i.summary, i.image, i.author, i.published, i.read, i.starred, i.full IS NOT NULL
                FROM items i JOIN feeds f ON f.id = i.feed_id WHERE $w ORDER BY i.published DESC LIMIT 500""", args.toTypedArray()
         ).use { c ->
             buildList {
                 while (c.moveToNext()) add(Article(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4),
-                    c.getString(5), c.str(6), c.str(7), c.getLong(8), c.getInt(9) == 1, c.getInt(10) == 1))
+                    c.getString(5), c.str(6), c.str(7), c.getLong(8), c.getInt(9) == 1, c.getInt(10) == 1, c.getInt(11) == 1))
             }
         }
     }
@@ -114,7 +120,20 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     fun saveFull(id: Long, html: String) {
         if (html.length < 600_000) writableDatabase.execSQL("UPDATE items SET full = ? WHERE id = ?", arrayOf<Any>(html, id))
     }
-    fun clearFull() = writableDatabase.execSQL("UPDATE items SET full = NULL")
+    /** Le estensioni sono cambiate: i testi preparati ma non ancora letti vanno rifatti. */
+    fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
+    fun setTried(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 1 WHERE id = ?", arrayOf<Any>(id))
+
+    /** Tra i primi [n] non letti, quelli ancora da preparare. */
+    fun pending(filter: Filter, n: Int): List<Pending> {
+        val args = mutableListOf<String>()
+        val w = where(filter, args)
+        return readableDatabase.rawQuery(
+            """SELECT id, link FROM (SELECT i.id AS id, i.link AS link, (i.full IS NULL AND i.tried = 0) AS todo FROM items i
+               JOIN feeds f ON f.id = i.feed_id WHERE $w AND i.read = 0 AND i.link LIKE 'http%' ORDER BY i.published DESC LIMIT $n) WHERE todo""",
+            args.toTypedArray()
+        ).use { c -> buildList { while (c.moveToNext()) add(Pending(c.getLong(0), c.getString(1))) } }
+    }
 
     fun setRead(id: Long, v: Boolean) = writableDatabase.execSQL("UPDATE items SET read = ? WHERE id = ?", arrayOf<Any>(if (v) 1 else 0, id))
     fun setStarred(id: Long, v: Boolean) = writableDatabase.execSQL("UPDATE items SET starred = ? WHERE id = ?", arrayOf<Any>(if (v) 1 else 0, id))
@@ -272,7 +291,11 @@ object Sync {
 class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         val store = Store.get(applicationContext)
-        runBlocking { Sync.refresh(store, store.feeds()) }
+        runBlocking {
+            Sync.refresh(store, store.feeds())
+            // Android concede 10 minuti in tutto.
+            if (Prefetch.allowed(applicationContext)) withContext(Dispatchers.Main) { Prefetch.batch(applicationContext, 6 * 60_000L) }
+        }
         return Result.success()
     }
 }

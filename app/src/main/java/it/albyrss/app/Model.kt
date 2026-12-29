@@ -46,7 +46,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var textSize by mutableIntStateOf(prefs.getInt("textSize", 18)); private set
     var syncHours by mutableIntStateOf(prefs.getInt("syncHours", 3)); private set
 
+    var prefetch by mutableStateOf(PrefetchMode.entries.getOrElse(prefs.getInt("prefetch", 1)) { PrefetchMode.WIFI }); private set
+    var prefetchCount by mutableIntStateOf(prefs.getInt("prefetchCount", 20)); private set
+    /** Articolo aperto nella schermata di lettura. */
+    var readingIndex: Int? = null
+    var visible = false
+        set(v) { field = v; if (v) prepare() else preparing?.cancel() }
+
     private var loading: Job? = null
+    private var preparing: Job? = null
 
     init {
         load()
@@ -67,8 +75,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             feeds = fs
             articles.clear(); articles.addAll(list)
             loaded = true
+            prepare()
         }
     }
+
+    /** Prepara gli articoli dell'elenco aperto, poi quelli di tutti gli altri feed. */
+    fun prepare() {
+        preparing?.cancel()
+        val app = getApplication<Application>()
+        if (!visible || !Prefetch.allowed(app)) return
+        val f = filter; val n = prefetchCount
+        preparing = viewModelScope.launch {
+            val seen = mutableSetOf<Long>()
+            while (Prefetch.allowed(app)) {
+                // L'articolo dopo quello aperto ha la precedenza.
+                val next = readingIndex?.let { articles.getOrNull(it + 1) }?.takeIf { !it.ready && it.link.startsWith("http") && it.id !in seen }
+                val a = if (next != null) Pending(next.id, next.link) else withContext(Dispatchers.IO) {
+                    store.pending(f, n).firstOrNull { it.id !in seen }
+                        ?: if (f == Filter.All) null else store.pending(Filter.All, n).firstOrNull { it.id !in seen }
+                } ?: break
+                seen += a.id
+                if (Prefetch.one(app, a)) markReady(a.id)
+            }
+        }
+    }
+
+    fun markReady(id: Long) {
+        val i = articles.indexOfFirst { it.id == id }
+        if (i >= 0) articles[i] = articles[i].copy(ready = true)
+    }
+    fun changePrefetch(v: PrefetchMode) { prefetch = v; prefs.edit().putInt("prefetch", v.ordinal).apply(); prepare() }
+    fun changePrefetchCount(v: Int) { prefetchCount = v; prefs.edit().putInt("prefetchCount", v).apply(); prepare() }
 
     private suspend fun reloadFeeds() { feeds = withContext(Dispatchers.IO) { store.feeds() } }
 
@@ -79,7 +116,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun changeTheme(v: Int) { theme = v; prefs.edit().putInt("theme", v).apply() }
     fun changeSerif(v: Boolean) { serif = v; prefs.edit().putBoolean("serif", v).apply() }
     fun changeTextSize(v: Int) { textSize = v; prefs.edit().putInt("textSize", v).apply() }
-    fun changeUseExtensions(v: Boolean) { useExtensions = v; prefs.edit().putBoolean("useExtensions", v).apply() }
+    fun changeUseExtensions(v: Boolean) { useExtensions = v; prefs.edit().putBoolean("useExtensions", v).apply(); prepare() }
     fun changeSync(h: Int) { syncHours = h; prefs.edit().putInt("syncHours", h).apply(); Sync.schedule(getApplication(), h) }
 
     fun refresh() {

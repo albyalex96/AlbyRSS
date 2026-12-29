@@ -232,7 +232,7 @@ fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(e.metaData.name ?: e.id, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-                    Switch(e.metaData.enabled, { Gecko.setEnabled(e, it) })
+                    Switch(e.metaData.enabled, { Gecko.setEnabled(ctx, e, it) })
                 }
                 Row {
                     val options = e.metaData.optionsPageUrl
@@ -289,7 +289,7 @@ fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions
         AlertDialog(
             onDismissRequest = { removing = null },
             title = { Text(stringResource(R.string.remove_q, e.metaData.name ?: e.id)) },
-            confirmButton = { TextButton(onClick = { Gecko.uninstall(e); removing = null }) { Text(stringResource(R.string.remove)) } },
+            confirmButton = { TextButton(onClick = { Gecko.uninstall(ctx, e); removing = null }) { Text(stringResource(R.string.remove)) } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
@@ -368,6 +368,15 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
         Action(R.string.opml_import, R.string.opml_import_body) { import.launch(arrayOf("*/*")) }
         Action(R.string.opml_export, null) { export.launch("albyrss.opml") }
         HorizontalDivider()
+        Choices(R.string.prefetch, listOf(PrefetchMode.OFF to R.string.prefetch_off, PrefetchMode.WIFI to R.string.prefetch_wifi, PrefetchMode.ALWAYS to R.string.prefetch_always), m.prefetch, m::changePrefetch)
+        Text(stringResource(R.string.prefetch_body), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (m.prefetch != PrefetchMode.OFF) {
+            Section(R.string.prefetch_count)
+            for (n in listOf(10, 20, 50, 100)) Row(
+                Modifier.fillMaxWidth().clickable { m.changePrefetchCount(n) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) { RadioButton(n == m.prefetchCount, null); Text(stringResource(R.string.n_articles, n)) }
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp))
         Choices(R.string.sync_every, listOf(0 to R.string.sync_never, 1 to R.string.sync_1, 3 to R.string.sync_3, 12 to R.string.sync_12), m.syncHours, m::changeSync)
         Choices(R.string.theme, listOf(0 to R.string.theme_system, 1 to R.string.theme_light, 2 to R.string.theme_dark), m.theme, m::changeTheme)
     }

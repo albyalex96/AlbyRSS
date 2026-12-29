@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -329,6 +330,7 @@ private fun titleColor(a: Article) = if (a.read) MaterialTheme.colorScheme.onSur
 private fun Meta(a: Article, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (!a.read) { Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(7.dp)) }
+        if (a.ready) { Icon(Icons.Outlined.DownloadDone, stringResource(R.string.ready), Modifier.size(15.dp), MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(5.dp)) }
         Text("${a.feedTitle} · ${ago(a.published)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

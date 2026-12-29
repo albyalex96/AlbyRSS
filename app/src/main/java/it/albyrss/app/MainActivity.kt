@@ -63,6 +63,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); model.visible = true }
+    override fun onStop() { super.onStop(); model.visible = false }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -86,6 +89,7 @@ private fun Root(m: AppModel) {
     LaunchedEffect(Gecko.openRequest) {
         Gecko.openRequest?.let { Gecko.openRequest = null; Gecko.closePopup(); m.open(Screen.Browser(it)) }
     }
+    LaunchedEffect(Gecko.changes) { if (Gecko.changes > 0) m.load() }
     BackHandler(enabled = m.stack.size > 1) { m.back() }
     Box(Modifier.fillMaxSize()) {
         val top = m.stack.last()
