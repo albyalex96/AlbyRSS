@@ -103,4 +103,11 @@
     <string name="err_already">You already follow this</string>
     <string name="err_network">Could not reach the website</string>
     <string name="err_install">Installation failed</string>
+    <string name="err_unsigned">This extension is not signed by Mozilla, so the Firefox engine refuses it</string>
+    <string name="err_incompatible">This extension is not compatible with this version</string>
+    <string name="err_chrome">Chrome Web Store extensions cannot be installed. Look for the Firefox version.</string>
+    <string name="err_ext_link">Use an addons.mozilla.org page or a direct link to an .xpi file</string>
+    <string name="from_link">Add from a link</string>
+    <string name="from_link_hint">addons.mozilla.org page or .xpi file</string>
+    <string name="ext_added">Extension installed</string>
 </resources>

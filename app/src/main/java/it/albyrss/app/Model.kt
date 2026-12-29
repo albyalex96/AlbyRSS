@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
 sealed interface Screen {
     data object Home : Screen
     data class Add(val text: String = "") : Screen
-    data object Extensions : Screen
+    data class Extensions(val link: String = "") : Screen
     data object Settings : Screen
     data class Reader(val index: Int) : Screen
     data class Browser(val url: String) : Screen

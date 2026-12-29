@@ -122,7 +122,14 @@ object Gecko {
     fun install(ctx: Context, url: String, done: (String?) -> Unit) {
         runtime(ctx).webExtensionController.install(url, WebExtensionController.INSTALLATION_METHOD_MANAGER).accept(
             { reload(); done(null) },
-            { done(ctx.getString(R.string.err_install)) },
+            { e ->
+                val code = (e as? WebExtension.InstallException)?.code
+                done(ctx.getString(when (code) {
+                    WebExtension.InstallException.ErrorCodes.ERROR_SIGNEDSTATE_REQUIRED -> R.string.err_unsigned
+                    WebExtension.InstallException.ErrorCodes.ERROR_INCOMPATIBLE -> R.string.err_incompatible
+                    else -> R.string.err_install
+                }))
+            },
         )
     }
 

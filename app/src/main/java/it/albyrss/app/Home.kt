@@ -200,7 +200,7 @@ private fun Sidebar(m: AppModel, close: () -> Unit) {
         }
         item {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SideRow(stringResource(R.string.extensions), Icons.Outlined.Extension) { close(); m.open(Screen.Extensions) }
+            SideRow(stringResource(R.string.extensions), Icons.Outlined.Extension) { close(); m.open(Screen.Extensions()) }
             SideRow(stringResource(R.string.settings), Icons.Outlined.Settings) { close(); m.open(Screen.Settings) }
         }
     }

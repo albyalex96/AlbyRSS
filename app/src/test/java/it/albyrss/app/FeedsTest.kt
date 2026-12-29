@@ -65,5 +65,15 @@ class FeedsTest {
             Block.Text("uno", TextKind.LI), Block.Text("due", TextKind.LI), Block.Text("testo sciolto", TextKind.P)), b)
     }
 
+    @Test fun linkEstensioni() {
+        assertEquals(AddonLink.Page("ublock-origin"), addonLink("https://addons.mozilla.org/it/firefox/addon/ublock-origin/?utm=1"))
+        assertEquals(AddonLink.Page("darkreader"), addonLink("addons.mozilla.org/android/addon/darkreader"))
+        assertEquals(AddonLink.File("https://github.com/a/b/releases/download/1/x.xpi"), addonLink(" https://github.com/a/b/releases/download/1/x.xpi "))
+        assertEquals(AddonLink.Chrome, addonLink("https://chromewebstore.google.com/detail/x/abc"))
+        assertNull(addonLink("http://a.it/x.xpi"))
+        assertNull(addonLink("https://a.it/pagina"))
+        assertNull(addonLink("ciao mondo"))
+    }
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }

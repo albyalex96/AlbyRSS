@@ -47,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.mozilla.geckoview.WebExtension
@@ -150,14 +152,25 @@ private fun searchAddons(q: String): List<Addon> {
     }
 }
 
+/** Dal link incollato all'indirizzo del file da installare. */
+private fun addonFile(input: String): String = when (val l = addonLink(input)) {
+    is AddonLink.File -> l.url
+    is AddonLink.Page -> JSONObject(Http.get("https://addons.mozilla.org/api/v5/addons/addon/${l.slug}/").text)
+        .getJSONObject("current_version").getJSONObject("file").getString("url")
+    AddonLink.Chrome -> throw AppError(R.string.err_chrome)
+    null -> throw AppError(R.string.err_ext_link)
+}
+
 @Composable
-fun ExtensionsScreen(m: AppModel) = Page(m, R.string.extensions) { pad ->
+fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions) { pad ->
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Addon>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var link by remember { mutableStateOf(initial) }
+    val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<WebExtension?>(null) }
 
     LaunchedEffect(Unit) { Gecko.runtime(ctx); Gecko.reload() }
@@ -186,6 +199,22 @@ fun ExtensionsScreen(m: AppModel) = Page(m, R.string.extensions) { pad ->
                     TextButton(onClick = { removing = e }) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
                 }
                 HorizontalDivider()
+            }
+        }
+        item {
+            Section(R.string.from_link)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                OutlinedTextField(link, { link = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.from_link_hint)) }, singleLine = true)
+                Button(enabled = link.isNotBlank() && busy == null, onClick = {
+                    busy = "link"
+                    scope.launch {
+                        try {
+                            val file = withContext(Dispatchers.IO) { addonFile(link) }
+                            Gecko.install(ctx, file) { err -> busy = null; if (err == null) link = ""; m.message = err ?: m.str(R.string.ext_added) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { busy = null; m.message = e.text(ctx) }
+                    }
+                }) { Text(stringResource(if (busy == "link") R.string.installing else R.string.install)) }
             }
         }
         item {

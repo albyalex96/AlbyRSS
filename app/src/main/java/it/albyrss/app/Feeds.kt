@@ -241,6 +241,23 @@ fun subreddit(input: String): String? =
         ?: Regex("^(?:https?://)?(?:[a-z]+\\.)?reddit\\.com/r/([A-Za-z0-9_]{2,21})(?:[/?].*)?$").find(input.trim()))
         ?.groupValues?.get(1)
 
+sealed interface AddonLink {
+    /** Pagina del catalogo Mozilla: il file va chiesto al catalogo. */
+    data class Page(val slug: String) : AddonLink
+    data class File(val url: String) : AddonLink
+    data object Chrome : AddonLink
+}
+
+fun addonLink(input: String): AddonLink? {
+    val url = input.trim().let { if (it.contains("://")) it else "https://$it" }
+    val uri = try { URI(url) } catch (_: Exception) { return null }
+    val host = uri.host?.lowercase() ?: return null
+    if (uri.scheme != "https") return null
+    if (host == "chromewebstore.google.com" || host == "chrome.google.com") return AddonLink.Chrome
+    if (host == "addons.mozilla.org") Regex("/addon/([^/]+)").find(uri.rawPath.orEmpty())?.let { return AddonLink.Page(it.groupValues[1]) }
+    return if (uri.path.orEmpty().endsWith(".xpi", true)) AddonLink.File(url) else null
+}
+
 fun plainText(html: String): String = unescape(
     unescape(html).replace(Regex("<(script|style)\\b.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
         .replace(Regex("</?[a-zA-Z!][^>]*>"), " ")

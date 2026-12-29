@@ -69,7 +69,8 @@ class MainActivity : ComponentActivity() {
     private fun handle(i: Intent?) {
         if (i?.action != Intent.ACTION_SEND) return
         val text = i.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        model.open(Screen.Add(Regex("https?://\\S+").find(text)?.value ?: text.trim()))
+        val link = Regex("https?://\\S+").find(text)?.value ?: text.trim()
+        model.open(if (addonLink(link) != null) Screen.Extensions(link) else Screen.Add(link))
     }
 }
 
@@ -90,7 +91,7 @@ private fun Root(m: AppModel) {
             when (top) {
                 Screen.Home -> HomeScreen(m)
                 is Screen.Add -> AddScreen(m, top.text)
-                Screen.Extensions -> ExtensionsScreen(m)
+                is Screen.Extensions -> ExtensionsScreen(m, top.link)
                 Screen.Settings -> SettingsScreen(m)
                 is Screen.Reader -> ReaderScreen(m, top.index)
                 is Screen.Browser -> BrowserScreen(m, top.url)
