@@ -63,7 +63,7 @@ def load(name):
     if not wait_text("^" + re.escape(name) + "$", 4): tap("Show roots", wait=5); tap("Downloads", wait=5) or tap("Download", wait=5)
     tap(name); r = wait_text("^Add .*\\?$|signed|not a Firefox|Chrome|failed|compatible", 25); shot("file-" + name[:6]); return r
 load("firmata.xpi")
-tap("Allow"); time.sleep(8); shot("file-installata")
+tap("Allow"); time.sleep(8); shot("file-installata"); tap("Close", wait=5); time.sleep(1)
 load("nonfirmata.xpi")
 if wait_text("^Allow$", 2): tap("Allow"); time.sleep(8); shot("nonfirmata-dopo")
 load("falsa.xpi")
