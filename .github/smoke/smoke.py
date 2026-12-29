@@ -58,6 +58,15 @@ tap("Open menu"); shot("menu"); tap("Extensions"); time.sleep(10); shot("estensi
 share("https://addons.mozilla.org/it/firefox/addon/ublock-origin/"); shot("estensione-da-link")
 tap("Install"); ok = wait_text("^Add .*\\?$", 60); shot("permessi")
 if ok: tap("Allow"); time.sleep(12); shot("installata")
+def load(name):
+    tap("Load from a file (.xpi)"); time.sleep(3)
+    if not wait_text("^" + re.escape(name) + "$", 4): tap("Show roots", wait=5); tap("Downloads", wait=5) or tap("Download", wait=5)
+    tap(name); r = wait_text("^Add .*\\?$|signed|not a Firefox|Chrome|failed|compatible", 25); shot("file-" + name[:6]); return r
+load("firmata.xpi")
+tap("Allow"); time.sleep(8); shot("file-installata")
+load("nonfirmata.xpi")
+if wait_text("^Allow$", 2): tap("Allow"); time.sleep(8); shot("nonfirmata-dopo")
+load("falsa.xpi")
 tap("Back"); tap("Back")
 art = [d for d in nodes() if d["text"] and int(re.findall(r"\d+", d["bounds"])[1]) > 250]
 if art: tap_node(art[0])

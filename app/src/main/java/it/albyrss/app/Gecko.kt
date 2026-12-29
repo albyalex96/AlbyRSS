@@ -119,8 +119,8 @@ object Gecko {
         }, {})
     }
 
-    fun install(ctx: Context, url: String, done: (String?) -> Unit) {
-        runtime(ctx).webExtensionController.install(url, WebExtensionController.INSTALLATION_METHOD_MANAGER).accept(
+    fun install(ctx: Context, url: String, method: String = WebExtensionController.INSTALLATION_METHOD_MANAGER, done: (String?) -> Unit) {
+        runtime(ctx).webExtensionController.install(url, method).accept(
             { reload(); done(null) },
             { e ->
                 val code = (e as? WebExtension.InstallException)?.code

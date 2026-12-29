@@ -2,6 +2,8 @@
 
 package it.albyrss.app
 
+import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -64,8 +66,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebExtensionController
+import java.io.File
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.zip.ZipFile
 
 @Composable
 private fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> Unit) = Scaffold(
@@ -160,6 +166,19 @@ private fun searchAddons(q: String): List<Addon> {
     }
 }
 
+/** Copia il file scelto dove il motore può leggerlo, dopo aver controllato che sia un'estensione. */
+private fun copyAddon(ctx: Context, uri: Uri): File {
+    val out = File(ctx.cacheDir, "extension-${System.nanoTime()}.xpi")
+    try {
+        (ctx.contentResolver.openInputStream(uri) ?: throw AppError(R.string.err_ext_file)).use { i -> out.outputStream().use { i.copyTo(it) } }
+        val head = String(out.inputStream().use { i -> ByteArray(4).also { i.read(it) } }, Charsets.ISO_8859_1)
+        if (head == "Cr24") throw AppError(R.string.err_chrome)
+        val valid = try { ZipFile(out).use { it.getEntry("manifest.json") != null } } catch (_: IOException) { false }
+        if (!valid) throw AppError(R.string.err_ext_file)
+        return out
+    } catch (e: Exception) { out.delete(); throw if (e is AppError) e else AppError(R.string.err_ext_file) }
+}
+
 /** Dal link incollato all'indirizzo del file da installare. */
 private fun addonFile(input: String): String = when (val l = addonLink(input)) {
     is AddonLink.File -> l.url
@@ -179,6 +198,20 @@ fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions
     var busy by remember { mutableStateOf<String?>(null) }
     var link by remember { mutableStateOf(initial) }
     val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            busy = "file"
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) { copyAddon(ctx, uri) }
+                    Gecko.install(ctx, Uri.fromFile(file).toString(), WebExtensionController.INSTALLATION_METHOD_FROM_FILE) { err ->
+                        file.delete(); busy = null; m.message = err ?: m.str(R.string.ext_added)
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { busy = null; m.message = e.text(ctx) }
+            }
+        }
+    }
     var removing by remember { mutableStateOf<WebExtension?>(null) }
 
     LaunchedEffect(Unit) { Gecko.runtime(ctx); Gecko.reload() }
@@ -223,6 +256,9 @@ fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions
                         catch (e: Exception) { busy = null; m.message = e.text(ctx) }
                     }
                 }) { Text(stringResource(if (busy == "link") R.string.installing else R.string.install)) }
+            }
+            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), enabled = busy == null) {
+                Text(stringResource(if (busy == "file") R.string.installing else R.string.from_file))
             }
         }
         item {

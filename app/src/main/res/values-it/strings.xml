@@ -109,5 +109,7 @@
     <string name="err_ext_link">Usa una pagina di addons.mozilla.org o un link diretto a un file .xpi</string>
     <string name="from_link">Aggiungi da un link</string>
     <string name="from_link_hint">Pagina di addons.mozilla.org o file .xpi</string>
+    <string name="from_file">Carica da un file (.xpi)</string>
+    <string name="err_ext_file">Questo file non è un\'estensione di Firefox (.xpi)</string>
     <string name="ext_added">Estensione installata</string>
 </resources>

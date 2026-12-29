@@ -15,6 +15,10 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: gh release download "$(gh release list -L 1 --json tagName -q '.[0].tagName')" -p '*x86_64.apk' -O app.apk
         env: { GH_TOKEN: "${{ github.token }}" }
+      - run: |
+          curl -sfL "$(curl -sf https://addons.mozilla.org/api/v5/addons/addon/darkreader/ | jq -r .current_version.file.url)" -o firmata.xpi
+          mkdir x && echo '{"manifest_version":2,"name":"Prova","version":"1.0","browser_specific_settings":{"gecko":{"id":"prova@example.org"}}}' > x/manifest.json
+          (cd x && zip -q ../nonfirmata.xpi manifest.json); echo ciao > falsa.xpi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -24,7 +28,7 @@ jobs:
           ram-size: 4096M
           disk-size: 6G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: pip install --break-system-packages -q pillow; adb install app.apk && python3 .github/smoke/smoke.py
+          script: pip install --break-system-packages -q pillow; for f in firmata nonfirmata falsa; do adb push $f.xpi /sdcard/Download/; done; adb install app.apk && python3 .github/smoke/smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: shots, path: shots }
