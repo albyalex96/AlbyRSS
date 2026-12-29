@@ -1,0 +1,301 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package it.albyrss.app
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.mozilla.geckoview.WebExtension
+import java.net.URLEncoder
+import java.util.Locale
+
+@Composable
+private fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> Unit) = Scaffold(
+    topBar = {
+        TopAppBar(
+            title = { Text(stringResource(title), fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { IconButton(onClick = { m.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
+        )
+    },
+    content = body,
+)
+
+@Composable
+private fun Section(t: Int) = Text(
+    stringResource(t), Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+)
+
+// ---------- Aggiungi ----------
+
+private class Suggestion(val name: String, val url: String)
+private val NEWSPAPERS = listOf(
+    Suggestion("ANSA", "https://www.ansa.it/sito/ansait_rss.xml"),
+    Suggestion("Il Post", "https://www.ilpost.it/feed/"),
+    Suggestion("Corriere della Sera", "https://xml2.corriereobjects.it/feed-hp/homepage-restyle-2025.xml"),
+    Suggestion("la Repubblica", "https://www.repubblica.it/rss/homepage/rss2.0.xml"),
+    Suggestion("La Stampa", "https://www.lastampa.it/rss/copertina.xml"),
+    Suggestion("Il Sole 24 Ore", "https://www.ilsole24ore.com/rss/italia.xml"),
+    Suggestion("BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml"),
+    Suggestion("The Guardian", "https://www.theguardian.com/international/rss"),
+)
+
+@Composable
+fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad ->
+    var text by remember { mutableStateOf(initial) }
+    var folder by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf<String?>(null) }
+    fun add(url: String, then: () -> Unit = {}) { busy = url; m.add(url, folder) { ok -> busy = null; if (ok) then() } }
+    LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding()) {
+        item {
+            Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.add_hint)) }, singleLine = true)
+                OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
+                Button(onClick = { add(text) { text = "" } }, Modifier.fillMaxWidth(), enabled = text.isNotBlank() && busy == null) {
+                    if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.follow))
+                }
+                Text(stringResource(R.string.reddit_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Section(R.string.suggested)
+        }
+        items(NEWSPAPERS) { s ->
+            val has = m.feeds.any { it.url == s.url }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                FeedBadge(s.name, 32)
+                Text(s.name, Modifier.weight(1f))
+                OutlinedButton(onClick = { add(s.url) }, enabled = !has && busy == null) {
+                    if (busy == s.url) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(if (has) R.string.following else R.string.follow))
+                }
+            }
+        }
+    }
+}
+
+// ---------- Estensioni ----------
+
+private class Addon(val id: String, val name: String, val summary: String, val icon: String, val file: String)
+
+private fun JSONObject.localized(key: String): String {
+    val o = optJSONObject(key) ?: return if (isNull(key)) "" else optString(key)
+    for (l in listOf(Locale.getDefault().language, "en-US")) if (o.has(l) && !o.isNull(l)) return o.optString(l)
+    return o.keys().asSequence().filter { it != "_default" && !o.isNull(it) }.firstOrNull()?.let { o.optString(it) }.orEmpty()
+}
+
+private fun searchAddons(q: String): List<Addon> {
+    val lang = if (Locale.getDefault().language == "it") "it" else "en-US"
+    val by = if (q.isBlank()) "&sort=users" else "&q=" + URLEncoder.encode(q.trim(), "UTF-8")
+    val r = Http.get("https://addons.mozilla.org/api/v5/addons/search/?app=android&type=extension&page_size=25&lang=$lang$by")
+    val a = JSONObject(r.text).getJSONArray("results")
+    return (0 until a.length()).mapNotNull { i ->
+        val o = a.getJSONObject(i)
+        val file = o.optJSONObject("current_version")?.optJSONObject("file")?.optString("url").orEmpty()
+        if (file.startsWith("https://addons.mozilla.org/")) Addon(o.getString("guid"), o.localized("name"), plainText(o.localized("summary")), o.optString("icon_url"), file) else null
+    }
+}
+
+@Composable
+fun ExtensionsScreen(m: AppModel) = Page(m, R.string.extensions) { pad ->
+    val ctx = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Addon>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<WebExtension?>(null) }
+
+    LaunchedEffect(Unit) { Gecko.runtime(ctx); Gecko.reload() }
+    LaunchedEffect(query, retry) {
+        failed = false
+        if (query.isNotEmpty()) delay(400)
+        try { results = withContext(Dispatchers.IO) { searchAddons(query) } }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { results = null; failed = true }
+    }
+
+    LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding()) {
+        item { Section(R.string.installed) }
+        if (Gecko.extensions.isEmpty()) item {
+            Text(stringResource(R.string.none_installed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        items(Gecko.extensions, key = { "in/" + it.id }) { e ->
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(e.metaData.name ?: e.id, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Switch(e.metaData.enabled, { Gecko.setEnabled(e, it) })
+                }
+                Row {
+                    val options = e.metaData.optionsPageUrl
+                    if (options != null && e.metaData.enabled) TextButton(onClick = { m.open(Screen.Browser(options)) }) { Text(stringResource(R.string.ext_options)) }
+                    TextButton(onClick = { removing = e }) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
+                }
+                HorizontalDivider()
+            }
+        }
+        item {
+            Section(R.string.catalogue)
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), label = { Text(stringResource(R.string.ext_search)) }, singleLine = true)
+        }
+        if (failed) item {
+            Column(Modifier.padding(16.dp)) {
+                Text(stringResource(R.string.load_error))
+                TextButton(onClick = { retry++ }) { Text(stringResource(R.string.retry)) }
+            }
+        } else if (results == null) item { CircularProgressIndicator(Modifier.padding(24.dp).size(24.dp), strokeWidth = 2.dp) }
+        items(results.orEmpty().filter { a -> Gecko.extensions.none { it.id == a.id } }, key = { it.id }) { a ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                AsyncImage(a.icon, null, Modifier.size(32.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.name, fontWeight = FontWeight.Medium)
+                    Text(a.summary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton(enabled = busy == null, onClick = {
+                    busy = a.id
+                    Gecko.install(ctx, a.file) { err -> busy = null; m.message = err ?: m.str(R.string.installed_ok, a.name) }
+                }) { Text(stringResource(if (busy == a.id) R.string.installing else R.string.install)) }
+            }
+        }
+    }
+    removing?.let { e ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(stringResource(R.string.remove_q, e.metaData.name ?: e.id)) },
+            confirmButton = { TextButton(onClick = { Gecko.uninstall(e); removing = null }) { Text(stringResource(R.string.remove)) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+fun PermissionDialog() {
+    val ask = Gecko.ask ?: return
+    AlertDialog(
+        onDismissRequest = { ask.answer(false) },
+        title = { Text(stringResource(R.string.perm_title, ask.name)) },
+        text = {
+            Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                val every = ask.sites.any { it == "<all_urls>" || it.startsWith("*://*/") || it.startsWith("http://*/") || it.startsWith("https://*/") }
+                if (every) Text(stringResource(R.string.perm_all_sites))
+                else if (ask.sites.isNotEmpty()) Text(stringResource(R.string.perm_sites, ask.sites.joinToString(", ")))
+                if (ask.permissions.isNotEmpty()) Text(stringResource(R.string.perm_other, ask.permissions.joinToString(", ")))
+                if (ask.data.isNotEmpty()) Text(stringResource(R.string.perm_data, ask.data.joinToString(", ")))
+            }
+        },
+        confirmButton = { TextButton(onClick = { ask.answer(true) }) { Text(stringResource(R.string.allow)) } },
+        dismissButton = { TextButton(onClick = { ask.answer(false) }) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+fun PopupSheet() {
+    val s = Gecko.popup ?: return
+    ModalBottomSheet(onDismissRequest = { Gecko.closePopup() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        GeckoPane(s, Modifier.fillMaxWidth().fillMaxHeight(0.7f))
+    }
+}
+
+// ---------- Impostazioni ----------
+
+@Composable
+private fun <T> Choices(title: Int, options: List<Pair<T, Int>>, value: T, set: (T) -> Unit) {
+    Section(title)
+    for ((v, label) in options) Row(
+        Modifier.fillMaxWidth().clickable { set(v) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) { RadioButton(v == value, null); Text(stringResource(label)) }
+}
+
+@Composable
+private fun Toggle(title: Int, body: Int?, value: Boolean, set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { set(!value) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title))
+            body?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Switch(value, set)
+    }
+}
+
+@Composable
+private fun Action(title: Int, body: Int?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(stringResource(title))
+        body?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+}
+
+@Composable
+fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::importOpml) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/xml")) { it?.let(m::exportOpml) }
+    Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+        Toggle(R.string.use_ext, R.string.use_ext_body, m.useExtensions, m::changeUseExtensions)
+        Toggle(R.string.serif, null, m.serif, m::changeSerif)
+        Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Text(stringResource(R.string.text_size))
+            Slider(m.textSize.toFloat(), { m.changeTextSize(Math.round(it)) }, Modifier.weight(1f), valueRange = 14f..26f, steps = 11)
+            Text("${m.textSize}")
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp))
+        Action(R.string.opml_import, R.string.opml_import_body) { import.launch(arrayOf("*/*")) }
+        Action(R.string.opml_export, null) { export.launch("albyrss.opml") }
+        HorizontalDivider()
+        Choices(R.string.sync_every, listOf(0 to R.string.sync_never, 1 to R.string.sync_1, 3 to R.string.sync_3, 12 to R.string.sync_12), m.syncHours, m::changeSync)
+        Choices(R.string.theme, listOf(0 to R.string.theme_system, 1 to R.string.theme_light, 2 to R.string.theme_dark), m.theme, m::changeTheme)
+    }
+}

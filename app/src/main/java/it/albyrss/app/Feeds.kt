@@ -1,0 +1,338 @@
+package it.albyrss.app
+
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
+import java.io.StringReader
+import java.net.URI
+import java.nio.charset.Charset
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.xml.parsers.SAXParserFactory
+
+/** Logica pura (nessuna dipendenza Android): feed, OPML, HTML. */
+
+data class ParsedItem(
+    val guid: String, val title: String, val link: String, val html: String,
+    val image: String?, val author: String?, val published: Long?,
+)
+data class ParsedFeed(val title: String, val site: String?, val items: List<ParsedItem>)
+data class OpmlFeed(val title: String, val url: String, val folder: String)
+
+private val ENTITIES = mapOf(
+    "nbsp" to 160, "egrave" to 232, "eacute" to 233, "agrave" to 224, "ograve" to 242, "ugrave" to 249,
+    "igrave" to 236, "Egrave" to 200, "rsquo" to 8217, "lsquo" to 8216, "rdquo" to 8221, "ldquo" to 8220,
+    "laquo" to 171, "raquo" to 187, "ndash" to 8211, "mdash" to 8212, "hellip" to 8230, "euro" to 8364,
+    "copy" to 169, "reg" to 174, "trade" to 8482, "deg" to 176, "middot" to 183, "bull" to 8226,
+)
+private val ENTITY = Regex("&(#x?[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);")
+private val LOOSE_AMP = Regex("&(?!#\\d+;|#x[0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)")
+private val CDATA = Regex("<!\\[CDATA\\[.*?]]>", RegexOption.DOT_MATCHES_ALL)
+
+fun unescape(s: String): String = ENTITY.replace(s) { m ->
+    val e = m.groupValues[1]
+    val code = when {
+        e.startsWith("#x") -> e.drop(2).toIntOrNull(16)
+        e.startsWith("#") -> e.drop(1).toIntOrNull()
+        else -> when (e) { "amp" -> 38; "lt" -> 60; "gt" -> 62; "quot" -> 34; "apos" -> 39; else -> ENTITIES[e] }
+    }
+    if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+}
+
+/** Molti giornali pubblicano XML imperfetto: si ripara ciò che farebbe fallire il parser. */
+private fun repair(xml: String): String {
+    fun fix(s: String) = ENTITY.replace(LOOSE_AMP.replace(s, "&amp;")) { m ->
+        val e = m.groupValues[1]
+        when {
+            e.startsWith("#") || e in setOf("amp", "lt", "gt", "quot", "apos") -> m.value
+            e in ENTITIES -> "&#${ENTITIES[e]};"
+            else -> "&amp;$e;"
+        }
+    }
+    val start = xml.indexOf('<').coerceAtLeast(0)
+    val body = xml.substring(start).filter { it >= ' ' || it == '\n' || it == '\r' || it == '\t' }
+    val sb = StringBuilder(body.length + 64)
+    var pos = 0
+    for (m in CDATA.findAll(body)) {
+        sb.append(fix(body.substring(pos, m.range.first))).append(m.value)
+        pos = m.range.last + 1
+    }
+    sb.append(fix(body.substring(pos)))
+    // Niente DOCTYPE: evita entità esterne e bombe di espansione.
+    return sb.toString().replaceFirst(Regex("<!DOCTYPE[^>\\[]*(\\[.*?])?\\s*>", RegexOption.DOT_MATCHES_ALL), "")
+}
+
+fun decodeBody(bytes: ByteArray, contentType: String?): String {
+    if (bytes.size > 2 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte()) return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+    val head = String(bytes, 0, minOf(bytes.size, 1024), Charsets.ISO_8859_1)
+    val name = Regex("charset=[\"']?([\\w-]+)", RegexOption.IGNORE_CASE).find(contentType ?: "")?.groupValues?.get(1)
+        ?: Regex("(?:encoding|charset)=[\"']?([\\w-]+)", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)
+    val cs = try { Charset.forName(name ?: "UTF-8") } catch (_: Exception) { Charsets.UTF_8 }
+    return String(bytes, cs)
+}
+
+fun resolveUrl(base: String?, url: String): String {
+    val u = url.trim().replace(" ", "%20")
+    if (u.startsWith("//")) return "https:$u"
+    if (base == null || Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(u)) return u
+    return try { URI(base).resolve(u).toString() } catch (_: Exception) { u }
+}
+
+private val DATE_FORMATS = listOf("EEE, d MMM yyyy HH:mm:ss", "EEE, d MMM yyyy HH:mm", "d MMM yyyy HH:mm:ss", "d MMM yyyy HH:mm")
+    .flatMap { listOf("$it zzz", "$it Z", "$it XXX") }
+    .map { DateTimeFormatter.ofPattern(it, Locale.US) }
+
+fun parseDate(raw: String): Long? {
+    val s = raw.trim().replace(Regex("\\s+"), " ")
+    if (s.isEmpty()) return null
+    fun <T> attempt(f: () -> T): T? = try { f() } catch (_: Exception) { null }
+    attempt { ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }?.let { return it }
+    attempt { OffsetDateTime.parse(s.replaceFirst(' ', 'T')).toInstant().toEpochMilli() }?.let { return it }
+    attempt { Instant.parse(s).toEpochMilli() }?.let { return it }
+    for (f in DATE_FORMATS) attempt { ZonedDateTime.parse(s, f).toInstant().toEpochMilli() }?.let { return it }
+    attempt { LocalDateTime.parse(s.replaceFirst(' ', 'T')).toInstant(ZoneOffset.UTC).toEpochMilli() }?.let { return it }
+    return null
+}
+
+private fun saxParse(xml: String, handler: DefaultHandler) {
+    val f = SAXParserFactory.newInstance().apply { isNamespaceAware = false; isValidating = false }
+    f.newSAXParser().xmlReader.apply {
+        contentHandler = handler
+        errorHandler = handler
+        setEntityResolver { _, _ -> InputSource(StringReader("")) }
+        parse(InputSource(StringReader(xml)))
+    }
+}
+
+private fun tagName(local: String?, q: String?) = (if (q.isNullOrEmpty()) local.orEmpty() else q).lowercase()
+
+private class FeedHandler(val base: String) : DefaultHandler() {
+    var known = false
+    var title = ""
+    var site: String? = null
+    val items = mutableListOf<ParsedItem>()
+    private val stack = ArrayDeque<String>()
+    private val text = StringBuilder()
+    private var fields: MutableMap<String, String>? = null
+    private var xhtmlDepth = -1
+
+    override fun startElement(uri: String?, local: String?, q: String?, a: Attributes) {
+        val n = tagName(local, q)
+        if (xhtmlDepth >= 0) {   // Atom con contenuto XHTML: si ricompone il markup
+            text.append('<').append(n)
+            for (i in 0 until a.length) {
+                val k = a.getQName(i).ifEmpty { a.getLocalName(i) }
+                text.append(' ').append(k).append("=\"").append(esc(a.getValue(i))).append('"')
+            }
+            text.append('>')
+            stack.addLast(n)
+            return
+        }
+        stack.addLast(n)
+        text.setLength(0)
+        val f = fields
+        when (n) {
+            "rss", "feed", "rdf:rdf" -> known = true
+            "item", "entry" -> fields = mutableMapOf()
+            "link" -> a.getValue("href")?.let { h ->
+                val rel = a.getValue("rel") ?: "alternate"
+                if (rel == "alternate") { if (f != null) f.putIfAbsent("link", h) else if (site == null) site = resolveUrl(base, h) }
+                else if (rel == "enclosure" && a.getValue("type").orEmpty().startsWith("image")) f?.putIfAbsent("image", h)
+            }
+            "enclosure" -> if (a.getValue("type").orEmpty().startsWith("image")) a.getValue("url")?.let { f?.putIfAbsent("image", it) }
+            "media:content", "media:thumbnail" -> {
+                val url = a.getValue("url")
+                val type = a.getValue("type").orEmpty()
+                val medium = a.getValue("medium").orEmpty()
+                val isImage = n == "media:thumbnail" || medium == "image" || type.startsWith("image") || (medium.isEmpty() && type.isEmpty())
+                if (f != null && url != null && isImage) {
+                    val w = a.getValue("width")?.toIntOrNull() ?: 0
+                    if ("image" !in f || w > (f["imageW"]?.toInt() ?: 0)) { f["image"] = url; f["imageW"] = "$w" }
+                }
+            }
+            "content", "summary" -> if (a.getValue("type") == "xhtml") xhtmlDepth = stack.size
+        }
+    }
+
+    override fun characters(ch: CharArray, start: Int, length: Int) {
+        if (xhtmlDepth >= 0) text.append(esc(String(ch, start, length))) else text.append(ch, start, length)
+    }
+
+    override fun endElement(uri: String?, local: String?, q: String?) {
+        val n = tagName(local, q)
+        if (xhtmlDepth >= 0) {
+            if (stack.size > xhtmlDepth) { text.append("</").append(n).append('>'); stack.removeLast(); return }
+            xhtmlDepth = -1
+        }
+        stack.removeLastOrNull()
+        val parent = stack.lastOrNull()
+        val t = text.toString().trim()
+        text.setLength(0)
+        val f = fields
+        if (f == null) {
+            if (parent == "channel" || parent == "feed") when (n) {
+                "title" -> if (title.isEmpty()) title = plainText(t)
+                "link" -> if (t.isNotEmpty() && site == null) site = resolveUrl(base, t)
+            }
+            return
+        }
+        when (n) {
+            "item", "entry" -> { finish(f); fields = null }
+            "title" -> if (parent == "item" || parent == "entry") f["title"] = t
+            "link" -> if (t.isNotEmpty() && (parent == "item" || parent == "entry")) f["link"] = t
+            "guid", "id" -> if (parent == "item" || parent == "entry") f["guid"] = t
+            "description", "summary" -> if (t.isNotEmpty()) f["summary"] = t
+            "content:encoded", "content" -> if (t.isNotEmpty()) f["content"] = t
+            "pubdate", "published", "dc:date" -> f["date"] = t
+            "updated" -> f.putIfAbsent("date", t)
+            "author" -> if (t.isNotEmpty()) f.putIfAbsent("author", t)
+            "name" -> if (parent == "author") f["author"] = t
+            "dc:creator" -> if (t.isNotEmpty()) f["author"] = t
+        }
+    }
+
+    private fun finish(f: Map<String, String>) {
+        val guid = f["guid"].orEmpty()
+        val link = f["link"] ?: guid.takeIf { it.startsWith("http") }.orEmpty()
+        val html = f["content"] ?: f["summary"].orEmpty()
+        val title = plainText(f["title"].orEmpty()).ifEmpty { plainText(html).take(90) }
+        if (link.isEmpty() && title.isEmpty()) return
+        val abs = if (link.isEmpty()) "" else resolveUrl(site ?: base, link)
+        val img = f["image"] ?: IMG_SRC.find(html)?.groupValues?.get(1)?.let(::unescape)
+        items += ParsedItem(
+            guid.ifEmpty { abs.ifEmpty { title } }, title, abs, html,
+            img?.let { resolveUrl(abs.ifEmpty { base }, it) }?.takeIf { it.startsWith("http") },
+            f["author"]?.let(::plainText)?.ifEmpty { null }, f["date"]?.let(::parseDate),
+        )
+    }
+}
+
+private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+private val IMG_SRC = Regex("<img[^>]+?src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+
+/** Restituisce null se il testo non è un feed RSS/Atom. */
+fun parseFeed(body: String, url: String): ParsedFeed? {
+    if (!Regex("<(rss|feed|rdf:RDF)[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(body.take(6000))) return null
+    val h = FeedHandler(url)
+    try { saxParse(repair(body), h) } catch (e: Exception) { if (h.items.isEmpty()) return null }
+    return if (h.known) ParsedFeed(h.title, h.site, h.items) else null
+}
+
+/** Feed dichiarati in una pagina web. */
+fun discoverFeeds(html: String, base: String): List<String> =
+    Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html).mapNotNull { m ->
+        val t = m.value
+        if (!Regex("type=[\"']?application/(rss|atom)\\+xml", RegexOption.IGNORE_CASE).containsMatchIn(t)) null
+        else attr(t, "href")?.let { resolveUrl(base, it) }
+    }.distinct().sortedBy { it.contains("comment", true) }.toList()
+
+private fun attr(tag: String, name: String): String? =
+    Regex("\\b$name\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", RegexOption.IGNORE_CASE).find(tag)
+        ?.let { m -> unescape(m.groupValues.drop(1).first { it.isNotEmpty() || m.groupValues.drop(1).all(String::isEmpty) }) }
+
+/** "r/italy", "/r/italy" o un indirizzo di reddit → nome del subreddit. */
+fun subreddit(input: String): String? =
+    (Regex("^/?r/([A-Za-z0-9_]{2,21})/?$").find(input.trim())
+        ?: Regex("^(?:https?://)?(?:[a-z]+\\.)?reddit\\.com/r/([A-Za-z0-9_]{2,21})(?:[/?].*)?$").find(input.trim()))
+        ?.groupValues?.get(1)
+
+fun plainText(html: String): String = unescape(
+    unescape(html).replace(Regex("<(script|style)\\b.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), " ")
+        .replace(Regex("</?[a-zA-Z!][^>]*>"), " ")
+).replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+
+// ---------- OPML ----------
+
+fun parseOpml(text: String): List<OpmlFeed> {
+    val out = mutableListOf<OpmlFeed>()
+    val folders = ArrayDeque<String?>()
+    saxParse(repair(text), object : DefaultHandler() {
+        override fun startElement(uri: String?, local: String?, q: String?, a: Attributes) {
+            if (tagName(local, q) != "outline") return
+            val name = a.getValue("title") ?: a.getValue("text") ?: ""
+            val url = a.getValue("xmlUrl")
+            if (url != null) { out += OpmlFeed(name, url, folders.lastOrNull { it != null }.orEmpty()); folders.addLast(null) }
+            else folders.addLast(name)
+        }
+        override fun endElement(uri: String?, local: String?, q: String?) {
+            if (tagName(local, q) == "outline") folders.removeLastOrNull()
+        }
+    })
+    return out.distinctBy { it.url }
+}
+
+fun writeOpml(feeds: List<OpmlFeed>): String = buildString {
+    append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"1.0\">\n<head><title>AlbyRSS</title></head>\n<body>\n")
+    for ((folder, list) in feeds.groupBy { it.folder }) {
+        if (folder.isNotEmpty()) append("<outline text=\"${esc(folder)}\" title=\"${esc(folder)}\">\n")
+        for (f in list) append("<outline type=\"rss\" text=\"${esc(f.title)}\" title=\"${esc(f.title)}\" xmlUrl=\"${esc(f.url)}\"/>\n")
+        if (folder.isNotEmpty()) append("</outline>\n")
+    }
+    append("</body>\n</opml>\n")
+}
+
+// ---------- HTML → blocchi per la schermata di lettura ----------
+
+enum class TextKind { P, H, QUOTE, LI, PRE }
+sealed interface Block {
+    data class Text(val html: String, val kind: TextKind) : Block
+    data class Image(val url: String) : Block
+}
+
+private val TOKEN = Regex("<!--.*?-->|</?[a-zA-Z][^>]*>|[^<]+|<", RegexOption.DOT_MATCHES_ALL)
+private val DROP = Regex("<(script|style|noscript|iframe|svg|form|button|head)\\b.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val INLINE = mapOf("b" to "b", "strong" to "b", "i" to "i", "em" to "i", "u" to "u", "sub" to "sub", "sup" to "sup", "code" to "tt", "tt" to "tt")
+private val KEEP_GOING = setOf("span", "font", "small", "abbr", "time", "mark", "picture", "source", "label", "cite", "q", "s", "wbr", "ins", "del")
+
+fun htmlToBlocks(html: String, base: String?): List<Block> {
+    val out = mutableListOf<Block>()
+    val cur = StringBuilder()
+    var heading = false; var quote = 0; var li = false; var pre = false
+    fun flush() {
+        val s = cur.toString().replace(Regex("^(\\s|<br>)+|(\\s|<br>)+$"), "")
+        cur.setLength(0)
+        if (plainText(s).isEmpty()) return
+        out += Block.Text(s, when { pre -> TextKind.PRE; heading -> TextKind.H; li -> TextKind.LI; quote > 0 -> TextKind.QUOTE; else -> TextKind.P })
+    }
+    for (m in TOKEN.findAll(DROP.replace(html, " "))) {
+        val t = m.value
+        if (t.startsWith("<!--")) continue
+        if (t.length < 2 || t[0] != '<') {
+            cur.append(when { t == "<" -> "&lt;"; pre -> t.replace("\n", "<br>").replace(" ", "\u00A0"); else -> t.replace(Regex("\\s+"), " ") })
+            continue
+        }
+        val close = t[1] == '/'
+        val name = t.drop(if (close) 2 else 1).takeWhile { it.isLetterOrDigit() }.lowercase()
+        when {
+            name in INLINE -> cur.append(if (close) "</" else "<").append(INLINE[name]).append('>')
+            name == "a" -> if (close) cur.append("</a>") else {
+                val href = attr(t, "href")?.let { resolveUrl(base, it) }
+                cur.append(if (href != null && href.startsWith("http")) "<a href=\"${esc(href)}\">" else "<a>")
+            }
+            name == "br" -> cur.append("<br>")
+            name == "img" -> {
+                val src = (attr(t, "src")?.takeIf { it.isNotBlank() && !it.startsWith("data:") } ?: attr(t, "data-src")
+                    ?: attr(t, "srcset")?.trim()?.substringBefore(' '))?.let { resolveUrl(base, it) }
+                val tiny = attr(t, "width") == "1" || attr(t, "height") == "1"
+                if (src != null && src.startsWith("http") && !tiny) { flush(); if (out.none { it is Block.Image && it.url == src }) out += Block.Image(src) }
+            }
+            name in KEEP_GOING -> {}
+            else -> {
+                flush()
+                when (name) {
+                    "h1", "h2", "h3", "h4", "h5", "h6" -> heading = !close
+                    "blockquote" -> quote = (quote + if (close) -1 else 1).coerceAtLeast(0)
+                    "li" -> li = !close
+                    "pre" -> pre = !close
+                }
+            }
+        }
+    }
+    flush()
+    return out
+}

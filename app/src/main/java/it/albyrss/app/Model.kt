@@ -1,0 +1,161 @@
+package it.albyrss.app
+
+import android.app.Application
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Add(val text: String = "") : Screen
+    data object Extensions : Screen
+    data object Settings : Screen
+    data class Reader(val index: Int) : Screen
+    data class Browser(val url: String) : Screen
+}
+
+enum class ListStyle { MAGAZINE, CARDS, COMPACT }
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("settings", 0)
+    val store = Store.get(app)
+
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var feeds by mutableStateOf<List<Feed>>(emptyList()); private set
+    val articles = mutableStateListOf<Article>()
+    var loaded by mutableStateOf(false); private set
+    var filter by mutableStateOf<Filter>(Filter.All); private set
+    var query by mutableStateOf(""); private set
+    var refreshing by mutableStateOf(false); private set
+    var message by mutableStateOf<String?>(null)
+
+    var unreadOnly by mutableStateOf(prefs.getBoolean("unreadOnly", true)); private set
+    var style by mutableStateOf(ListStyle.entries.getOrElse(prefs.getInt("style", 0)) { ListStyle.MAGAZINE }); private set
+    var theme by mutableIntStateOf(prefs.getInt("theme", 0)); private set
+    var useExtensions by mutableStateOf(prefs.getBoolean("useExtensions", true)); private set
+    var serif by mutableStateOf(prefs.getBoolean("serif", false)); private set
+    var textSize by mutableIntStateOf(prefs.getInt("textSize", 18)); private set
+    var syncHours by mutableIntStateOf(prefs.getInt("syncHours", 3)); private set
+
+    private var loading: Job? = null
+
+    init {
+        load()
+        refresh()
+        Sync.schedule(app, syncHours)
+    }
+
+    fun str(id: Int, vararg a: Any): String = getApplication<Application>().getString(id, *a)
+
+    fun open(s: Screen) { stack.add(s) }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+
+    fun load() {
+        loading?.cancel()
+        val f = filter; val u = unreadOnly; val q = query
+        loading = viewModelScope.launch {
+            val (fs, list) = withContext(Dispatchers.IO) { store.feeds() to store.articles(f, u, q) }
+            feeds = fs
+            articles.clear(); articles.addAll(list)
+            loaded = true
+        }
+    }
+
+    private suspend fun reloadFeeds() { feeds = withContext(Dispatchers.IO) { store.feeds() } }
+
+    fun select(f: Filter) { filter = f; query = ""; load() }
+    fun search(q: String) { query = q; load() }
+    fun toggleUnreadOnly() { unreadOnly = !unreadOnly; prefs.edit().putBoolean("unreadOnly", unreadOnly).apply(); load() }
+    fun changeStyle(s: ListStyle) { style = s; prefs.edit().putInt("style", s.ordinal).apply() }
+    fun changeTheme(v: Int) { theme = v; prefs.edit().putInt("theme", v).apply() }
+    fun changeSerif(v: Boolean) { serif = v; prefs.edit().putBoolean("serif", v).apply() }
+    fun changeTextSize(v: Int) { textSize = v; prefs.edit().putInt("textSize", v).apply() }
+    fun changeUseExtensions(v: Boolean) { useExtensions = v; prefs.edit().putBoolean("useExtensions", v).apply() }
+    fun changeSync(h: Int) { syncHours = h; prefs.edit().putInt("syncHours", h).apply(); Sync.schedule(getApplication(), h) }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                Sync.refresh(store, withContext(Dispatchers.IO) { store.feeds() })
+            } finally { refreshing = false }
+            // Mentre si legge un articolo la lista non deve cambiare sotto.
+            if (stack.none { it is Screen.Reader }) load() else reloadFeeds()
+        }
+    }
+
+    private fun change(id: Long, f: (Article) -> Article, save: () -> Unit) {
+        val i = articles.indexOfFirst { it.id == id }
+        if (i >= 0) articles[i] = f(articles[i])
+        viewModelScope.launch { withContext(Dispatchers.IO) { save() }; reloadFeeds() }
+    }
+
+    fun setRead(id: Long, v: Boolean) = change(id, { it.copy(read = v) }) { store.setRead(id, v) }
+    fun setStarred(id: Long, v: Boolean) = change(id, { it.copy(starred = v) }) { store.setStarred(id, v) }
+
+    fun markAllRead() {
+        val f = filter
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.markAllRead(f) }; message = str(R.string.marked_all); load() }
+    }
+
+    fun add(input: String, folder: String, done: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = try {
+                message = str(R.string.added, Sync.add(store, input, folder)); true
+            } catch (e: Exception) { message = e.text(getApplication()); false }
+            load()
+            done(ok)
+        }
+    }
+
+    fun edit(id: Long, title: String, folder: String) =
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.editFeed(id, title, folder) }; load() }
+
+    fun unfollow(id: Long) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.deleteFeed(id) }
+            select(Filter.All)
+        }
+    }
+
+    fun importOpml(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val n = withContext(Dispatchers.IO) {
+                    val bytes = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    val list = parseOpml(decodeBody(bytes, null))
+                    require(list.isNotEmpty())
+                    list.count { f ->
+                        val sub = subreddit(f.url)
+                        if (sub != null) store.addFeed("https://www.reddit.com/r/$sub/", "r/$sub", null, f.folder, true) != null
+                        else store.addFeed(f.url, f.title, null, f.folder, false) != null
+                    }
+                }
+                message = str(R.string.imported, n)
+                load(); refresh()
+            } catch (_: Exception) { message = str(R.string.import_failed) }
+        }
+    }
+
+    fun exportOpml(uri: Uri) {
+        viewModelScope.launch {
+            message = try {
+                withContext(Dispatchers.IO) {
+                    val text = writeOpml(store.feeds().map { OpmlFeed(it.title, it.url, it.folder) })
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                }
+                str(R.string.exported)
+            } catch (_: Exception) { str(R.string.export_failed) }
+        }
+    }
+}

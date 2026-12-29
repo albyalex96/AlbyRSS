@@ -1,0 +1,272 @@
+package it.albyrss.app
+
+import android.annotation.SuppressLint
+import android.app.AlertDialog
+import android.content.Context
+import android.widget.EditText
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONObject
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.WebExtension
+import org.mozilla.geckoview.WebExtensionController
+
+/** Richiesta di permessi di un'estensione, in attesa della risposta dell'utente. */
+class PermissionAsk(val name: String, val permissions: List<String>, val sites: List<String>, val data: List<String>, val answer: (Boolean) -> Unit)
+
+/** Motore Firefox ed estensioni. Tutto sul thread principale. */
+@SuppressLint("StaticFieldLeak") // solo applicationContext
+object Gecko {
+    private var _runtime: GeckoRuntime? = null
+    private const val READER_ID = "reader@albyrss.app"
+
+    val extensions = mutableStateListOf<WebExtension>()
+    val actions = mutableStateMapOf<String, WebExtension.Action>()
+    var ask by mutableStateOf<PermissionAsk?>(null)
+    var popup by mutableStateOf<GeckoSession?>(null)
+    /** Pagina che un'estensione chiede di aprire (opzioni, nuova scheda). */
+    var openRequest by mutableStateOf<String?>(null)
+
+    private var reader: WebExtension? = null
+    private val onReader = mutableListOf<(WebExtension?) -> Unit>()
+
+    fun runtime(ctx: Context): GeckoRuntime = _runtime ?: GeckoRuntime.create(
+        ctx.applicationContext, GeckoRuntimeSettings.Builder().consoleOutput(false).build()
+    ).also { rt ->
+        _runtime = rt
+        rt.webExtensionController.setPromptDelegate(object : WebExtensionController.PromptDelegate {
+            override fun onInstallPromptRequest(
+                extension: WebExtension, permissions: Array<String>, origins: Array<String>, dataCollectionPermissions: Array<String>,
+            ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                val r = GeckoResult<WebExtension.PermissionPromptResponse>()
+                show(extension, permissions, origins, dataCollectionPermissions) { ok -> r.complete(WebExtension.PermissionPromptResponse(ok, false, false)) }
+                return r
+            }
+
+            override fun onUpdatePrompt(
+                extension: WebExtension, newPermissions: Array<String>, newOrigins: Array<String>, newDataCollectionPermissions: Array<String>,
+            ) = allow(extension, newPermissions, newOrigins, newDataCollectionPermissions)
+
+            override fun onOptionalPrompt(
+                extension: WebExtension, permissions: Array<String>, origins: Array<String>, dataCollectionPermissions: Array<String>,
+            ) = allow(extension, permissions, origins, dataCollectionPermissions)
+        })
+        rt.webExtensionController.ensureBuiltIn("resource://android/assets/reader/", READER_ID).accept(
+            { ext -> reader = ext; onReader.forEach { it(ext) }; onReader.clear() },
+            { onReader.forEach { it(null) }; onReader.clear(); readerFailed = true },
+        )
+        reload()
+    }
+
+    private var readerFailed = false
+
+    private fun allow(e: WebExtension, p: Array<String>, o: Array<String>, d: Array<String>): GeckoResult<AllowOrDeny> {
+        val r = GeckoResult<AllowOrDeny>()
+        show(e, p, o, d) { ok -> r.complete(if (ok) AllowOrDeny.ALLOW else AllowOrDeny.DENY) }
+        return r
+    }
+
+    private fun show(e: WebExtension, p: Array<String>, o: Array<String>, d: Array<String>, done: (Boolean) -> Unit) {
+        ask?.answer?.invoke(false)
+        ask = PermissionAsk(e.metaData.name ?: e.id, p.toList(), o.toList(), d.filter { it != "none" }) { ok -> ask = null; done(ok) }
+    }
+
+    private val actionDelegate = object : WebExtension.ActionDelegate {
+        override fun onBrowserAction(extension: WebExtension, session: GeckoSession?, action: WebExtension.Action) {
+            if (session == null) actions[extension.id] = action
+        }
+        override fun onTogglePopup(extension: WebExtension, action: WebExtension.Action) = openPopup()
+        override fun onOpenPopup(extension: WebExtension, action: WebExtension.Action) = openPopup()
+    }
+
+    private fun openPopup(): GeckoResult<GeckoSession>? {
+        val rt = _runtime ?: return null
+        val s = GeckoSession()
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCloseRequest(session: GeckoSession) { if (popup === session) closePopup() }
+        }
+        s.open(rt)
+        popup?.close()
+        popup = s
+        return GeckoResult.fromValue(s)
+    }
+
+    fun closePopup() { popup?.close(); popup = null }
+
+    private val tabDelegate = object : WebExtension.TabDelegate {
+        override fun onNewTab(source: WebExtension, createDetails: WebExtension.CreateTabDetails): GeckoResult<GeckoSession>? {
+            createDetails.url?.let { openRequest = it }
+            return null
+        }
+        override fun onOpenOptionsPage(source: WebExtension) { source.metaData.optionsPageUrl?.let { openRequest = it } }
+    }
+
+    fun reload() {
+        val c = _runtime?.webExtensionController ?: return
+        c.list().accept({ list ->
+            val found = list.orEmpty().filter { !it.isBuiltIn }
+            found.forEach { it.setActionDelegate(actionDelegate); it.setTabDelegate(tabDelegate) }
+            extensions.clear(); extensions.addAll(found)
+            actions.keys.retainAll(found.map { it.id }.toSet())
+        }, {})
+    }
+
+    fun install(ctx: Context, url: String, done: (String?) -> Unit) {
+        runtime(ctx).webExtensionController.install(url, WebExtensionController.INSTALLATION_METHOD_MANAGER).accept(
+            { reload(); done(null) },
+            { done(ctx.getString(R.string.err_install)) },
+        )
+    }
+
+    fun setEnabled(e: WebExtension, on: Boolean) {
+        val c = _runtime?.webExtensionController ?: return
+        val src = WebExtensionController.EnableSource.USER
+        (if (on) c.enable(e, src) else c.disable(e, src)).accept({ reload() }, { reload() })
+    }
+
+    fun uninstall(e: WebExtension) { _runtime?.webExtensionController?.uninstall(e)?.accept({ reload() }, { reload() }) }
+
+    fun withReader(f: (WebExtension?) -> Unit) = when {
+        reader != null -> f(reader)
+        readerFailed -> f(null)
+        else -> { onReader += f }
+    }
+}
+
+data class Extracted(val title: String, val byline: String, val html: String)
+
+/**
+ * Una scheda del browser interno. Con [onArticle] fa anche da "lettore": quando la
+ * pagina è pronta ed elaborata dalle estensioni, ne consegna il testo (null = niente da estrarre).
+ */
+class Tab(private val ctx: Context, private val onArticle: ((Extracted?) -> Unit)? = null) {
+    private val rt = Gecko.runtime(ctx)
+    var url by mutableStateOf(""); private set
+    var title by mutableStateOf(""); private set
+    var progress by mutableIntStateOf(0); private set
+    var canGoBack by mutableStateOf(false); private set
+    var fullscreen by mutableStateOf(false); private set
+    var crashed by mutableStateOf(false); private set
+    private var closed = false
+
+    val session = GeckoSession().also { s ->
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onTitleChange(session: GeckoSession, title: String?) { this@Tab.title = title.orEmpty() }
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { fullscreen = fullScreen }
+            override fun onCrash(session: GeckoSession) { crashed = true }
+            override fun onKill(session: GeckoSession) { crashed = true }
+        }
+        s.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onProgressChange(session: GeckoSession, progress: Int) { this@Tab.progress = progress }
+        }
+        s.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { this@Tab.canGoBack = canGoBack }
+            override fun onLocationChange(
+                session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean,
+            ) { this@Tab.url = url.orEmpty() }
+            // Una sola scheda: i link "in nuova finestra" si aprono qui.
+            override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? { session.loadUri(uri); return null }
+        }
+        s.promptDelegate = Prompts(ctx)
+        s.open(rt)
+    }
+
+    fun load(target: String) {
+        url = target
+        if (onArticle == null) { start(target); return }
+        Gecko.withReader { ext ->
+            if (closed) return@withReader
+            if (ext == null) { onArticle.invoke(null); start(target); return@withReader }
+            session.webExtensionController.setMessageDelegate(ext, object : WebExtension.MessageDelegate {
+                override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
+                    val m = message as? JSONObject ?: return null
+                    // Solo la pagina principale di questa scheda.
+                    if (!sender.isTopLevel || closed) return null
+                    when (m.optString("type")) {
+                        "article" -> onArticle.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html")))
+                        "empty" -> onArticle.invoke(null)
+                    }
+                    return null
+                }
+            }, "albyrss")
+            start(target)
+        }
+    }
+
+    private fun start(target: String) {
+        rt.webExtensionController.setTabActive(session, true)
+        session.loadUri(target)
+    }
+
+    fun reload() {
+        if (crashed) { crashed = false; if (!session.isOpen) session.open(rt); session.loadUri(url) } else session.reload()
+    }
+    fun back() = if (fullscreen) session.exitFullScreen() else session.goBack()
+    fun close() {
+        if (closed) return
+        closed = true
+        rt.webExtensionController.setTabActive(session, false)
+        session.close()
+    }
+}
+
+/** Finestre che le pagine possono chiedere: avvisi, conferme, testi, menu a tendina. */
+private class Prompts(private val ctx: Context) : GeckoSession.PromptDelegate {
+    private fun builder(title: String?) = AlertDialog.Builder(ctx).setTitle(title)
+
+    override fun onAlertPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.AlertPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val r = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        builder(prompt.title).setMessage(prompt.message).setPositiveButton(android.R.string.ok, null)
+            .setOnDismissListener { r.complete(prompt.dismiss()) }.show()
+        return r
+    }
+
+    override fun onButtonPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.ButtonPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val r = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        var ok = false
+        builder(prompt.title).setMessage(prompt.message)
+            .setPositiveButton(android.R.string.ok) { _, _ -> ok = true }.setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener {
+                r.complete(prompt.confirm(if (ok) GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE else GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+            }.show()
+        return r
+    }
+
+    override fun onTextPrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.TextPrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val r = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        val field = EditText(ctx).apply { setText(prompt.defaultValue) }
+        var ok = false
+        builder(prompt.title).setMessage(prompt.message).setView(field)
+            .setPositiveButton(android.R.string.ok) { _, _ -> ok = true }.setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { r.complete(if (ok) prompt.confirm(field.text.toString()) else prompt.dismiss()) }.show()
+        return r
+    }
+
+    override fun onChoicePrompt(session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+        val r = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        val flat = prompt.choices.flatMap { c -> c.items?.toList() ?: listOf(c) }.filter { !it.separator && !it.disabled }
+        val labels = flat.map { it.label }.toTypedArray()
+        val b = builder(prompt.title ?: prompt.message)
+        if (prompt.type == GeckoSession.PromptDelegate.ChoicePrompt.Type.MULTIPLE) {
+            val on = BooleanArray(flat.size) { flat[it].selected }
+            var ok = false
+            b.setMultiChoiceItems(labels, on) { _, i, v -> on[i] = v }.setPositiveButton(android.R.string.ok) { _, _ -> ok = true }
+                .setOnDismissListener {
+                    r.complete(if (ok) prompt.confirm(flat.filterIndexed { i, _ -> on[i] }.map { it.id }.toTypedArray()) else prompt.dismiss())
+                }.show()
+        } else {
+            var pick: String? = null
+            b.setItems(labels) { _, i -> pick = flat[i].id }
+                .setOnDismissListener { r.complete(pick?.let { prompt.confirm(it) } ?: prompt.dismiss()) }.show()
+        }
+        return r
+    }
+}
