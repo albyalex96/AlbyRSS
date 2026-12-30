@@ -16,7 +16,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: gh release download "$(gh release list -L 1 --json tagName -q '.[0].tagName')" -p '*x86_64.apk' -O app.apk
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release download build-9 -p '*x86_64.apk' -O old.apk
+      - run: gh release download build-11 -p '*x86_64.apk' -O old.apk
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: reactivecircus/android-emulator-runner@v2
         with:

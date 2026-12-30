@@ -18,40 +18,18 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filterNotNull
-
-private val Light = lightColorScheme(
-    primary = Color(0xFFA8480F), onPrimary = Color.White, primaryContainer = Color(0xFFFFDCC8), onPrimaryContainer = Color(0xFF3A1400),
-    secondary = Color(0xFF1F2A44), onSecondary = Color.White, secondaryContainer = Color(0xFFE6EAF3), onSecondaryContainer = Color(0xFF1F2A44),
-    background = Color.White, onBackground = Color(0xFF1A1D24), surface = Color.White, onSurface = Color(0xFF1A1D24),
-    surfaceVariant = Color(0xFFECEEF3), onSurfaceVariant = Color(0xFF5A606E), outline = Color(0xFF8A909E), outlineVariant = Color(0xFFDFE2E9),
-    tertiaryContainer = Color(0xFFFFEDA8), onTertiaryContainer = Color(0xFF3B3000),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F8FA), surfaceContainer = Color(0xFFF3F4F7),
-    surfaceContainerHigh = Color(0xFFEDEFF3), surfaceContainerHighest = Color(0xFFE7E9EE),
-)
-private val Dark = darkColorScheme(
-    primary = Color(0xFFFF9D5C), onPrimary = Color(0xFF4A1D00), primaryContainer = Color(0xFF6B3009), onPrimaryContainer = Color(0xFFFFDCC8),
-    secondary = Color(0xFFB9C5E3), onSecondary = Color(0xFF1F2A44), secondaryContainer = Color(0xFF2C3650), onSecondaryContainer = Color(0xFFDDE4F6),
-    background = Color(0xFF12151B), onBackground = Color(0xFFE4E6EB), surface = Color(0xFF12151B), onSurface = Color(0xFFE4E6EB),
-    surfaceVariant = Color(0xFF262B35), onSurfaceVariant = Color(0xFFA5ABB9), outline = Color(0xFF747B8A), outlineVariant = Color(0xFF2D323D),
-    tertiaryContainer = Color(0xFF5A4B0C), onTertiaryContainer = Color(0xFFFFEDA8),
-    surfaceContainerLowest = Color(0xFF0D1015), surfaceContainerLow = Color(0xFF171B22), surfaceContainer = Color(0xFF1B1F27),
-    surfaceContainerHigh = Color(0xFF232831), surfaceContainerHighest = Color(0xFF2B303A),
-)
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<AppModel>()
@@ -65,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 val bar = if (dark) SystemBarStyle.dark(AColor.TRANSPARENT) else SystemBarStyle.light(AColor.TRANSPARENT, AColor.TRANSPARENT)
                 enableEdgeToEdge(bar, bar)
             }
-            MaterialTheme(colorScheme = if (dark) Dark else Light) { Surface(Modifier.fillMaxSize()) { Root(model) } }
+            AlbyTheme(model.accent, dark) { Surface(Modifier.fillMaxSize()) { Root(model) } }
         }
     }
 
@@ -99,15 +77,17 @@ private fun Root(m: AppModel) {
     }
     LaunchedEffect(Gecko.changes) { if (Gecko.changes > 0) m.load() }
     BackHandler(enabled = m.stack.size > 1) { m.back() }
-    val bar = Audio.track != null
+    val saved = rememberSaveableStateHolder()
+    val bar = Audio.track != null && m.stack.last() != Screen.Home
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         Box(if (bar) Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars) else Modifier.weight(1f)) {
         val top = m.stack.last()
         key(m.stack.size, top) {
             when (top) {
-                Screen.Home -> HomeScreen(m)
-                is Screen.Add -> AddScreen(m, top.text)
+                Screen.Home -> saved.SaveableStateProvider("home") { HomeScreen(m) }   // conserva il punto dell'elenco
+                is Screen.Add -> AddScreen(m, top.text, top.podcasts)
+                is Screen.Reddit -> RedditScreen(m, top.url)
                 is Screen.Extensions -> ExtensionsScreen(m, top.link)
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Rules -> RulesScreen(m)
@@ -121,6 +101,6 @@ private fun Root(m: AppModel) {
         }
         PopupSheet()
         PermissionDialog()
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 8.dp))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (m.stack.last() == Screen.Home || m.stack.last() is Screen.Reader) 80.dp else 8.dp))
     }
 }

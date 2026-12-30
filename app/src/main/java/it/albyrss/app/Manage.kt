@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -77,10 +80,10 @@ import java.util.zip.ZipFile
 @Composable
 internal fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> Unit) = Scaffold(
     topBar = {
-        TopAppBar(
-            title = { Text(stringResource(title), fontWeight = FontWeight.SemiBold) },
-            navigationIcon = { IconButton(onClick = { m.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
-        )
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 14.dp, end = 20.dp, top = 12.dp, bottom = 8.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) { m.back() }
+            Text(stringResource(title), style = MaterialTheme.typography.headlineMedium)
+        }
     },
     content = body,
 )
@@ -88,7 +91,7 @@ internal fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> 
 @Composable
 internal fun Section(t: Int) = Text(
     stringResource(t), Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
-    style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+    style = MaterialTheme.typography.titleLarge,
 )
 
 // ---------- Aggiungi ----------
@@ -106,8 +109,8 @@ private val NEWSPAPERS = listOf(
 )
 
 @Composable
-fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad ->
-    var tab by remember { mutableIntStateOf(0) }
+fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(m, R.string.add_feed) { pad ->
+    var tab by remember { mutableIntStateOf(if (podcastTab) 2 else 0) }
     var text by remember { mutableStateOf(initial) }
     var folder by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -134,7 +137,7 @@ fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad -
     @Composable fun Row1(name: String, detail: String, image: String?, url: String) {
         val has = m.feeds.any { it.url == url }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            if (image != null) AsyncImage(image, null, Modifier.size(48.dp)) else FeedBadge(name, 32)
+            if (image != null) AsyncImage(image, null, Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))) else FeedBadge(name, 40, if (url.startsWith("http")) url else null)
             Column(Modifier.weight(1f)) {
                 Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,7 +161,7 @@ fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad -
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(listOf(R.string.add_hint, R.string.words_hint, R.string.podcast_hint)[tab])) })
                 OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
-                Button(onClick = { main() }, Modifier.fillMaxWidth(), enabled = text.isNotBlank() && busy == null) {
+                Button(onClick = { main() }, Modifier.fillMaxWidth(), colors = brand(), enabled = text.isNotBlank() && busy == null) {
                     if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text(stringResource(if (tab == 2) R.string.search else R.string.follow))
                 }
@@ -353,16 +356,6 @@ fun PopupSheet() {
     }
 }
 
-// ---------- Impostazioni ----------
-
-@Composable
-private fun <T> Choices(title: Int, options: List<Pair<T, Int>>, value: T, set: (T) -> Unit) {
-    Section(title)
-    for ((v, label) in options) Row(
-        Modifier.fillMaxWidth().clickable { set(v) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) { RadioButton(v == value, null); Text(stringResource(label)) }
-}
-
 @Composable
 internal fun Toggle(title: Int, body: Int?, value: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { set(!value) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
@@ -371,44 +364,5 @@ internal fun Toggle(title: Int, body: Int?, value: Boolean, set: (Boolean) -> Un
             body?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Switch(value, set)
-    }
-}
-
-@Composable
-private fun Action(title: Int, body: Int?, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(stringResource(title))
-        body?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-}
-
-@Composable
-fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::importOpml) }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/xml")) { it?.let(m::exportOpml) }
-    Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        Toggle(R.string.use_ext, R.string.use_ext_body, m.useExtensions, m::changeUseExtensions)
-        Toggle(R.string.serif, null, m.serif, m::changeSerif)
-        Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-            Text(stringResource(R.string.text_size))
-            Slider(m.textSize.toFloat(), { m.changeTextSize(Math.round(it)) }, Modifier.weight(1f), valueRange = 14f..26f, steps = 11)
-            Text("${m.textSize}")
-        }
-        Toggle(R.string.duplicates, R.string.duplicates_body, m.hideDuplicates, m::changeHideDuplicates)
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        Action(R.string.opml_import, R.string.opml_import_body) { import.launch(arrayOf("*/*")) }
-        Action(R.string.opml_export, null) { export.launch("albyrss.opml") }
-        HorizontalDivider()
-        Choices(R.string.prefetch, listOf(PrefetchMode.OFF to R.string.prefetch_off, PrefetchMode.WIFI to R.string.prefetch_wifi, PrefetchMode.ALWAYS to R.string.prefetch_always), m.prefetch, m::changePrefetch)
-        Text(stringResource(R.string.prefetch_body), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (m.prefetch != PrefetchMode.OFF) {
-            Section(R.string.prefetch_count)
-            for (n in listOf(10, 20, 50, 100)) Row(
-                Modifier.fillMaxWidth().clickable { m.changePrefetchCount(n) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-            ) { RadioButton(n == m.prefetchCount, null); Text(stringResource(R.string.n_articles, n)) }
-        }
-        HorizontalDivider(Modifier.padding(top = 8.dp))
-        Choices(R.string.sync_every, listOf(0 to R.string.sync_never, 15 to R.string.sync_15, 60 to R.string.sync_1, 180 to R.string.sync_3, 720 to R.string.sync_12), m.syncMinutes, m::changeSync)
-        Choices(R.string.theme, listOf(0 to R.string.theme_system, 1 to R.string.theme_light, 2 to R.string.theme_dark), m.theme, m::changeTheme)
     }
 }

@@ -1,4 +1,4 @@
 <resources>
     <style name="Theme.AlbyRSS" parent="android:Theme.Material.Light.NoActionBar" />
-    <color name="launcher_bg">#1F2A44</color>
+    <color name="launcher_bg">#2A1F5C</color>
 </resources>

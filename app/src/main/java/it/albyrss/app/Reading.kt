@@ -49,6 +49,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import android.app.Activity
 import kotlinx.coroutines.launch
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -192,36 +202,51 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
         NoteDialog(n, { t -> store { if (n.id == 0L) addNote(a.id, n.quote, t) else setNote(n.id, t) } }, if (n.id == 0L) null else ({ store { deleteNote(n.id) } })) { editing = null }
     }
 
+    val p = LocalPalette.current
+    val full = web && tab?.fullscreen == true
+    StatusIcons(if (web) p.ink else p.onAccent)
     Scaffold(
+        containerColor = if (web) MaterialTheme.colorScheme.background else p.card,
         topBar = {
-            if (!(web && tab?.fullscreen == true)) TopAppBar(
-                navigationIcon = { IconButton(onClick = { m.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) } },
-                title = {},
-                actions = {
-                    if (hasLink) TextButton(onClick = { if (web) web = false else showWeb() }) { Text(stringResource(if (web) R.string.view_text else R.string.view_page)) }
-                    if (web) ExtensionMenu()
-                    Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more)) }
-                        DropdownMenu(menu, { menu = false }) {
-                            if (hasLink) {
-                                DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ })
-                                DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) })
-                            }
-                            DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) })
-                            DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() })
+            if (!full) Row(
+                Modifier.fillMaxWidth().background(if (web) MaterialTheme.colorScheme.background else p.accent).statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+                Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            ) {
+                SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) { m.back() }
+                Spacer(Modifier.weight(1f))
+                if (web) ExtensionMenu()
+                if (hasLink) Surface({ if (web) web = false else showWeb() }, Modifier.height(46.dp), shape = RoundedCornerShape(16.dp), color = p.card, contentColor = p.ink) {
+                    Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), Alignment.Center) { Text(stringResource(if (web) R.string.view_text else R.string.view_page), style = MaterialTheme.typography.labelLarge) }
+                }
+                Box {
+                    SquareButton(Icons.Outlined.MoreVert, stringResource(R.string.more)) { menu = true }
+                    DropdownMenu(menu, { menu = false }) {
+                        if (hasLink) {
+                            DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ })
+                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) })
                         }
+                        DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) })
+                        DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() })
                     }
-                },
-            )
+                }
+            }
         },
         bottomBar = {
-            if (!(web && tab?.fullscreen == true)) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                Row(Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
-                    Tool(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (a.starred) R.string.unstar else R.string.star, a.starred) { m.setStarred(a.id, !a.starred) }
-                    if (!web) Tool(Icons.Outlined.BorderColor, R.string.highlight, marker) { marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip) }
-                    if (!video) Tool(Icons.Outlined.Headphones, R.string.listen, Audio.track?.id == a.id) { if (Audio.track?.id == a.id) Audio.send(ctx, AudioService.TOGGLE) else listen() }
-                    Tool(Icons.AutoMirrored.Outlined.ArrowForward, R.string.next, false, next != null) { next?.invoke() }
+            if (!full) Row(Modifier.fillMaxWidth().background(if (web) MaterialTheme.colorScheme.background else p.card).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                val mine = Audio.track?.id == a.id
+                if (video) Spacer(Modifier.weight(1f)) else Surface(
+                    { if (mine) Audio.send(ctx, AudioService.TOGGLE) else listen() }, Modifier.weight(1f).height(56.dp), shape = RoundedCornerShape(20.dp), color = p.deep, contentColor = Color.White,
+                ) {
+                    Row(Modifier.fillMaxSize(), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Headphones, null, Modifier.size(22.dp))
+                        Text(stringResource(if (mine && Audio.playing) R.string.pause else R.string.listen), style = MaterialTheme.typography.titleMedium)
+                    }
                 }
+                if (!web) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else MaterialTheme.colorScheme.tertiaryContainer, tint = if (marker) p.onAccent else p.ink) {
+                    marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip)
+                }
+                SquareButton(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, stringResource(if (a.starred) R.string.unstar else R.string.star), size = 56.dp, color = if (a.starred) p.accent else p.raised, tint = if (a.starred) p.onAccent else p.ink) { m.setStarred(a.id, !a.starred) }
+                SquareButton(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next), size = 56.dp, color = p.raised, enabled = next != null) { next?.invoke() }
             }
         },
     ) { pad ->
@@ -230,7 +255,7 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
             val t = tab
             if (t != null && (web || content == null)) GeckoPane(t.session, Modifier.fillMaxSize().imePadding())
             if (web) t?.let { PageProgress(it) }
-            else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            else Box(Modifier.fillMaxSize().background(p.card)) {
                 val c = content
                 if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote ->
                     val old = marks.find { it.quote == quote }
@@ -241,10 +266,15 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
     }
 }
 
+/** Icone della barra di stato leggibili sul colore della testata. */
 @Composable
-private fun Tool(icon: ImageVector, label: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    IconButton(onClick, enabled = enabled) {
-        Icon(icon, stringResource(label), tint = if (on) MaterialTheme.colorScheme.primary else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant)
+private fun StatusIcons(ink: Color) {
+    val view = LocalView.current
+    DisposableEffect(ink) {
+        val c = WindowCompat.getInsetsController((view.context as Activity).window, view)
+        val before = c.isAppearanceLightStatusBars
+        c.isAppearanceLightStatusBars = ink.luminance() < 0.5f
+        onDispose { c.isAppearanceLightStatusBars = before }
     }
 }
 
@@ -278,23 +308,26 @@ private fun PageProgress(t: Tab) {
     } else if (t.progress in 1..99) LinearProgressIndicator({ t.progress / 100f }, Modifier.fillMaxWidth())
 }
 
+/** Titolo sul colore scelto; sotto comincia il foglio con il testo. */
 @Composable
 private fun Header(m: AppModel, a: Article, byline: String) {
-    Text(a.title, style = TextStyle(fontSize = (m.textSize + 9).sp, lineHeight = (m.textSize + 16).sp, fontWeight = FontWeight.Bold, fontFamily = font(m)), color = MaterialTheme.colorScheme.onSurface)
-    val who = byline.ifBlank { a.author.orEmpty() }
-    Text(
-        listOf(a.feedTitle, who, ago(a.published)).filter { it.isNotBlank() }.joinToString(" · "),
-        Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().background(p.accent), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
+            Text(a.title, style = MaterialTheme.typography.displaySmall.copy(fontSize = (m.textSize + 13).sp, lineHeight = (m.textSize + 17).sp, letterSpacing = (-0.6).sp), color = p.onAccent)
+            Text(listOf(a.feedTitle, byline.ifBlank { a.author.orEmpty() }, ago(a.published)).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = p.onAccent)
+        }
+        Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(p.card))
+    }
 }
 
-private fun font(m: AppModel) = if (m.serif) FontFamily.Serif else FontFamily.SansSerif
+private fun font(m: AppModel) = if (m.serif) FontFamily.Serif else Sans
 
 @Composable
 private fun Preparing(m: AppModel, a: Article) {
-    Column(Modifier.padding(20.dp)) {
+    Column {
         Header(m, a, "")
-        Row(Modifier.padding(top = 36.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.width(22.dp).height(22.dp), strokeWidth = 2.dp)
             Text(stringResource(if (Gecko.extensions.any { it.metaData.enabled }) R.string.preparing else R.string.preparing_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -324,32 +357,32 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
     val base = TextStyle(fontSize = m.textSize.sp, lineHeight = (m.textSize * 1.6f).sp, fontFamily = font(m), color = MaterialTheme.colorScheme.onSurface)
     val go = { url: String -> m.open(Screen.Browser(url)) }
     val body = @Composable {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
-                Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 16.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Header(m, a, c.byline)
                     if (c.fallback) Text(
                         stringResource(R.string.fallback),
-                        Modifier.padding(top = 16.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
+                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
             marks.find { it.quote.isEmpty() }?.let { n ->
                 item {
-                    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).clickable { edit(n) }.padding(12.dp)) {
+                    Column(Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).clickable { edit(n) }.padding(12.dp)) {
                         Text(stringResource(R.string.note), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                         Text(n.note, color = MaterialTheme.colorScheme.onTertiaryContainer)
                     }
                 }
             }
             if (a.image != null && c.blocks.none { it is Block.Image }) item { Picture(a.image) }
-            if (c.blocks.isEmpty()) item { Text(stringResource(R.string.no_text), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (c.blocks.isEmpty()) item { Text(stringResource(R.string.no_text), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(c.blocks) { b ->
                 when (b) {
                     is Block.Image -> Picture(b.url)
                     is Block.Text -> {
-                        val mod = Modifier.widthIn(max = 680.dp).fillMaxWidth()
+                        val mod = Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth()
                         when (b.kind) {
                             TextKind.H -> RichText(b.html, marks, marker, base.copy(fontSize = (m.textSize + 3).sp, fontWeight = FontWeight.Bold), mod.padding(top = 18.dp, bottom = 8.dp), link, go, pick)
                             TextKind.LI -> Row(mod.padding(vertical = 4.dp)) { Text("•", Modifier.width(20.dp), style = base); RichText(b.html, marks, marker, base, Modifier, link, go, pick) }
@@ -372,7 +405,7 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
 
 @Composable
 private fun Picture(url: String) {
-    AsyncImage(url, null, Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.FillWidth)
+    AsyncImage(url, null, Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.FillWidth)
 }
 
 /** Pulsante delle estensioni: apre il pannello di ognuna, come in Firefox. */
@@ -417,5 +450,49 @@ fun BrowserScreen(m: AppModel, start: String) {
             GeckoPane(tab.session, Modifier.fillMaxSize().imePadding())
             PageProgress(tab)
         }
+    }
+}
+
+const val REDDIT_LOGIN = "https://www.reddit.com/login/"
+
+/** Reddit nell'app: i propri subreddit in alto, sotto la pagina di Reddit con accesso ed estensioni. */
+@Composable
+fun RedditScreen(m: AppModel, start: String) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val tab = remember { Tab(ctx).also { it.load(start) } }
+    DisposableEffect(tab) { onDispose { tab.close() } }
+    BackHandler { if (tab.canGoBack || tab.fullscreen) tab.back() else m.back() }
+    val here = subreddit(tab.url)
+    val subs = m.feeds.filter { it.isReddit }
+    Scaffold(topBar = {
+        if (!tab.fullscreen) Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) { m.back() }
+                Text(here?.let { "r/$it" } ?: "Reddit", Modifier.weight(1f).padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
+                if (here != null && subs.none { it.title.equals("r/$here", true) }) SquareButton(Icons.Outlined.Add, stringResource(R.string.follow), color = p.accent, tint = p.onAccent) {
+                    m.add("r/$here", "") { e -> if (e != null) m.message = e }
+                }
+                ExtensionMenu()
+                SquareButton(Icons.Outlined.Refresh, stringResource(R.string.refresh)) { tab.reload() }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
+                for (f in subs) Pill(f.title, f.title.equals("r/$here", true)) { tab.load(f.url) }
+                Pill(stringResource(R.string.reddit_login_short), "/login" in tab.url) { tab.load(REDDIT_LOGIN) }
+            }
+        }
+    }) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            GeckoPane(tab.session, Modifier.fillMaxSize().imePadding())
+            PageProgress(tab)
+        }
+    }
+}
+
+@Composable
+private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Surface(onClick, Modifier.height(44.dp), shape = RoundedCornerShape(16.dp), color = if (on) p.accent else p.card, contentColor = if (on) p.onAccent else p.ink) {
+        Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge) }
     }
 }

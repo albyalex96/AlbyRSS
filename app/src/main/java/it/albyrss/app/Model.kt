@@ -16,7 +16,8 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Home : Screen
-    data class Add(val text: String = "") : Screen
+    data class Add(val text: String = "", val podcasts: Boolean = false) : Screen
+    data class Reddit(val url: String) : Screen
     data class Extensions(val link: String = "") : Screen
     data object Settings : Screen
     data object Rules : Screen
@@ -43,6 +44,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var unreadOnly by mutableStateOf(prefs.getBoolean("unreadOnly", true)); private set
     var style by mutableStateOf(ListStyle.entries.getOrElse(prefs.getInt("style", 0)) { ListStyle.MAGAZINE }); private set
     var theme by mutableIntStateOf(prefs.getInt("theme", 0)); private set
+    var accent by mutableIntStateOf(prefs.getInt("accent", DEFAULT_ACCENT)); private set
+    var tab by mutableIntStateOf(Tabs.TODAY); private set
     var useExtensions by mutableStateOf(prefs.getBoolean("useExtensions", true)); private set
     var serif by mutableStateOf(prefs.getBoolean("serif", false)); private set
     var textSize by mutableIntStateOf(prefs.getInt("textSize", 18)); private set
@@ -111,6 +114,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun reloadFeeds() { feeds = withContext(Dispatchers.IO) { store.feeds() } }
 
+    fun changeAccent(v: Int) { accent = v; prefs.edit().putInt("accent", v).apply() }
+    fun go(to: Int) {
+        tab = to
+        if (to != Tabs.SOURCES) select(when (to) { Tabs.LISTEN -> Filter.Audio; Tabs.SAVED -> Filter.Starred; else -> Filter.All })
+    }
+    /** Apre in "Oggi" una fonte o una cartella scelta in "Fonti". */
+    fun pick(f: Filter) { tab = Tabs.TODAY; select(f) }
+    val unreadToHear get() = feeds.filter { !it.isReddit }.sumOf { it.unread }
+    /** Legge ad alta voce le notizie non lette, una dopo l'altra. */
+    fun listenNews() {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { store.articles(Filter.All, true, "") }.filter { it.audio == null && !isYouTube(it.link) }.take(30)
+            Audio.play(getApplication(), list.map(::track))
+        }
+    }
     fun select(f: Filter) { filter = f; query = ""; load() }
     fun search(q: String) { query = q; load() }
     fun toggleUnreadOnly() { unreadOnly = !unreadOnly; prefs.edit().putBoolean("unreadOnly", unreadOnly).apply(); load() }

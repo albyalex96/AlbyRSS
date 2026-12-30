@@ -59,6 +59,7 @@ data class Pending(val id: Long, val link: String)
 sealed interface Filter {
     data object All : Filter
     data object Starred : Filter
+    data object Audio : Filter
     data class Folder(val name: String) : Filter
     data class OfFeed(val id: Long) : Filter
 }
@@ -115,6 +116,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     private fun where(filter: Filter, args: MutableList<String>): String = when (filter) {
         Filter.All -> "1"
         Filter.Starred -> "i.starred = 1"
+        Filter.Audio -> "i.audio IS NOT NULL"
         is Filter.Folder -> { args += filter.name; "f.folder = ?" }
         is Filter.OfFeed -> { args += filter.id.toString(); "i.feed_id = ?" }
     }
@@ -122,7 +124,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     fun articles(filter: Filter, unreadOnly: Boolean, query: String): List<Article> {
         val args = mutableListOf<String>()
         var w = where(filter, args) + if (filter == Filter.Starred) "" else " AND i.hidden = 0"
-        if (unreadOnly && filter != Filter.Starred && query.isBlank()) w += " AND i.read = 0"
+        if (unreadOnly && filter != Filter.Starred && filter != Filter.Audio && query.isBlank()) w += " AND i.read = 0"
         if (query.isNotBlank()) {
             val q = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             w += " AND (i.title LIKE ? ESCAPE '\\' OR i.summary LIKE ? ESCAPE '\\')"
@@ -214,7 +216,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         readableDatabase.rawQuery("SELECT COALESCE(SUM(hidden = 1), 0), COALESCE(SUM(hidden = 2), 0) FROM items", null).use { c -> c.moveToFirst(); c.getInt(0) to c.getInt(1) }
 
     private class Row(val id: Long, val feedId: Long, val title: String, val summary: String, val link: String, val published: Long,
-        val feedTitle: String, val folder: String, val feedNotify: Boolean, val fresh: Boolean)
+        val feedTitle: String, val folder: String, val feedNotify: Boolean, val fresh: Boolean, val aggregator: Boolean)
 
     /**
      * Applica regole e controllo dei doppioni agli articoli nuovi; con [again] ricalcola
@@ -229,13 +231,13 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         try {
             if (again) db.execSQL("UPDATE items SET hidden = 0")
             val rows = db.rawQuery(
-                """SELECT i.id, i.feed_id, i.title, i.summary, i.link, i.published, f.title, f.folder, f.notify, i.checked = 0
+                """SELECT i.id, i.feed_id, i.title, i.summary, i.link, i.published, f.title, f.folder, f.notify, i.checked = 0, f.url LIKE 'https://news.google.com/%'
                    FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.hidden = 0 AND (i.checked = 0 OR i.published > ? OR ?) ORDER BY i.id""",
                 arrayOf("${now - 3 * 86_400_000L}", if (again) "1" else "0")
             ).use { c ->
                 buildList {
                     while (c.moveToNext()) add(Row(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5),
-                        c.getString(6), c.getString(7), c.getInt(8) == 1, c.getInt(9) == 1))
+                        c.getString(6), c.getString(7), c.getInt(8) == 1, c.getInt(9) == 1, c.getInt(10) == 1))
                 }
             }
             fun hide(id: Long, why: Int) = db.execSQL("UPDATE items SET hidden = ? WHERE id = ?", arrayOf<Any>(why, id))
@@ -255,7 +257,8 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
                 if (hideDuplicates && r.published > now - 3 * 86_400_000L) {
                     val key = titleKey(r.title)
                     val twin = key.asSequence().flatMap { seen[it].orEmpty().asSequence() }.any { (o, k) ->
-                        o.feedId != r.feedId && (sameStory(k, key) || (o.link.isNotEmpty() && o.link.substringBefore('?') == r.link.substringBefore('?') && '?' !in o.link))
+                        // Una parola seguita raccoglie molte testate: lì i doppioni sono anche interni.
+                        (o.feedId != r.feedId || r.aggregator) && (sameStory(k, key) || (o.link.isNotEmpty() && o.link.substringBefore('?') == r.link.substringBefore('?') && '?' !in o.link))
                     }
                     if (twin && process) { hide(r.id, 2); continue }
                     for (w in key) seen.getOrPut(w) { mutableListOf() }.add(r to key)

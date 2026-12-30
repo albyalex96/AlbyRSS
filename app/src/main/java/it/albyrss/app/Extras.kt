@@ -72,13 +72,13 @@ fun rememberNotificationRequest(m: AppModel): () -> Unit {
 // ---------- Ascolto ----------
 
 @Composable
-fun MiniPlayer(m: AppModel) {
+fun MiniPlayer(m: AppModel, nav: Boolean = true) {
     val t = Audio.track ?: return
     val ctx = LocalContext.current
     val podcast = t.audio != null
     var drag by remember(t.id) { mutableStateOf<Float?>(null) }
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
-        Column(Modifier.navigationBarsPadding()) {
+        Column(if (nav) Modifier.navigationBarsPadding() else Modifier) {
             if (!podcast) LinearProgressIndicator({ if (Audio.duration > 0) Audio.position.toFloat() / Audio.duration else 0f }, Modifier.fillMaxWidth())
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { m.openArticle(t.id) }.padding(vertical = 8.dp)) {
@@ -121,7 +121,7 @@ fun RulesScreen(m: AppModel) = Page(m, R.string.rules) { pad ->
         item {
             Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
                 if (m.rules.isEmpty()) Text(stringResource(R.string.rules_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = { editing = Rule(0, "", true, null, null, RuleAction.HIDE) }) { Text(stringResource(R.string.rule_new)) }
+                Button(onClick = { editing = Rule(0, "", true, null, null, RuleAction.HIDE) }, colors = brand()) { Text(stringResource(R.string.rule_new)) }
             }
             HorizontalDivider()
         }
