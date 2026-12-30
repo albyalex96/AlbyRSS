@@ -48,6 +48,33 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.Cookie
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.runtime.Composable
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
@@ -127,23 +154,50 @@ fun share(ctx: Context, title: String, url: String) {
 /** [warning]: perché si vede il testo del feed e non quello della pagina. */
 private class Content(val blocks: List<Block>, val byline: String, val warning: Int?)
 
+/** Un articolo alla volta; scorrendo di lato si passa al successivo o al precedente. */
 @Composable
 fun ReaderScreen(m: AppModel, start: Int) {
     var index by remember { mutableIntStateOf(start) }
-    val a = m.articles.getOrNull(index)
-    if (a == null) { LaunchedEffect(Unit) { m.back() }; return }
+    var way by remember { mutableIntStateOf(1) }
+    var web by remember { mutableStateOf(false) }
+    if (m.articles.getOrNull(index) == null) { LaunchedEffect(Unit) { m.back() }; return }
     DisposableEffect(index) { m.readingIndex = index; onDispose { m.readingIndex = null } }
-    key(a.id) { ReaderPage(m, a, { m.listen(index) }, if (index < m.articles.lastIndex) ({ index++ }) else null) }
+    val p = LocalPalette.current
+    StatusIcons(if (web) p.ink else p.onAccent)
+    val drag = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope(); val haptic = LocalHapticFeedback.current
+    val limit = with(LocalDensity.current) { 90.dp.toPx() }
+    fun go(d: Int) { if (index + d in m.articles.indices) { way = d; index += d } }
+    val state = rememberDraggableState { d ->
+        val was = abs(drag.value) >= limit
+        val next = drag.value + if (index + (if (drag.value + d < 0) 1 else -1) in m.articles.indices) d else d / 4   // oltre l'ultimo fa resistenza
+        if (!was && abs(next) >= limit) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch { drag.snapTo(next) }
+    }
+    Box(Modifier.fillMaxSize().draggable(state, Orientation.Horizontal, enabled = !web, onDragStopped = {
+        if (drag.value <= -limit) go(1) else if (drag.value >= limit) go(-1)
+        scope.launch { drag.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow)) }
+    }).offset { IntOffset((drag.value * 0.6f).roundToInt(), 0) }) {
+        AnimatedContent(index, transitionSpec = {
+            (slideInHorizontally(tween(280)) { it * way } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(280)) { -it / 2 * way } + fadeOut(tween(180)))
+        }, label = "articolo") { i ->
+            m.articles.getOrNull(i)?.let { a -> key(a.id) { ReaderPage(m, a, { if (i == index) web = it }, { m.listen(i) }, if (i < m.articles.lastIndex) ({ go(1) }) else null) } }
+        }
+    }
 }
 
 @Composable
-private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() -> Unit)?) {
+private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen: () -> Unit, next: (() -> Unit)?) {
     val ctx = LocalContext.current
     var content by remember { mutableStateOf<Content?>(null) }
     var tab by remember { mutableStateOf<Tab?>(null) }
     var arrived by remember { mutableStateOf<Result<Extracted?>?>(null) }
     val video = isYouTube(a.link)
-    var web by remember { mutableStateOf(video) }
+    val webFirst = video || a.mode == OpenMode.WEB
+    // Solo queste fonti passano dalla lettura della pagina.
+    val extract = a.link.startsWith("http") && !video && a.audio == null && a.mode in listOf(OpenMode.AUTO, OpenMode.PLAIN)
+    var web by remember { mutableStateOf(webFirst) }
+    LaunchedEffect(web) { onWeb(web) }
     var marker by remember { mutableStateOf(false) }
     var marks by remember { mutableStateOf<List<Note>>(emptyList()) }
     var editing by remember { mutableStateOf<Note?>(null) }
@@ -155,11 +209,11 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
 
     fun newTab(): Tab {
         tab?.close()
-        return Tab(ctx) { arrived = Result.success(it) }.also { tab = it; it.load(a.link) }
+        return Tab(ctx, plain = a.mode == OpenMode.PLAIN) { arrived = Result.success(it) }.also { tab = it; it.load(a.link) }
     }
 
     DisposableEffect(Unit) { onDispose { tab?.close() } }
-    LaunchedEffect(Unit) { if (!a.read) m.setRead(a.id, true); if (video) newTab(); store {} }
+    LaunchedEffect(Unit) { if (!a.read) m.setRead(a.id, true); if (webFirst) newTab(); store {} }
 
     // 1. testo già elaborato → subito; 2. pagina in sottofondo con le estensioni; 3. testo del feed.
     LaunchedEffect(attempt) {
@@ -171,7 +225,7 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
             content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", null) }
             return@LaunchedEffect
         }
-        if (hasLink && !video && a.audio == null && (m.useExtensions || attempt > 0)) {
+        if (extract && (m.useExtensions || attempt > 0) || attempt > 0 && hasLink && !video) {
             arrived = null
             newTab()
             var waited = 0
@@ -188,6 +242,7 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                     content = Content(blocks, got.byline, null)
                     withContext(Dispatchers.IO) {
                         m.store.saveFull(a.id, got.html)
+                        m.store.describe(a.id, got.title, blocks.filterIsInstance<Block.Image>().firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
                         if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
                     }
                     m.markReady(a.id)
@@ -195,11 +250,11 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                 }
             }
         }
-        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", if (wall) R.string.cookie_wall else if (hasLink && !video && a.audio == null && m.useExtensions) R.string.fallback else null) }
+        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", if (wall) R.string.cookie_wall else if (extract && m.useExtensions) R.string.fallback else null) }
     }
 
     val showWeb = { if (tab == null) newTab(); web = true }
-    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (video) m.back() else web = false }
+    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (webFirst) m.back() else web = false }
 
     editing?.let { n ->
         NoteDialog(n, { t -> store { if (n.id == 0L) addNote(a.id, n.quote, t) else setNote(n.id, t) } }, if (n.id == 0L) null else ({ store { deleteNote(n.id) } })) { editing = null }
@@ -207,7 +262,6 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
 
     val p = LocalPalette.current
     val full = web && tab?.fullscreen == true
-    StatusIcons(if (web) p.ink else p.onAccent)
     Scaffold(
         containerColor = if (web) MaterialTheme.colorScheme.background else p.card,
         topBar = {
@@ -218,6 +272,7 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                 SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) { m.back() }
                 Spacer(Modifier.weight(1f))
                 if (web) ExtensionMenu()
+                if (a.audio != null) Surface(Modifier.size(46.dp), RoundedCornerShape(16.dp), p.card, p.ink) { DownloadButton(a, 46.dp) }
                 if (hasLink) Surface({ if (web) web = false else showWeb() }, Modifier.height(46.dp), shape = RoundedCornerShape(16.dp), color = p.card, contentColor = p.ink) {
                     Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), Alignment.Center) { Text(stringResource(if (web) R.string.view_text else R.string.view_page), style = MaterialTheme.typography.labelLarge) }
                 }
@@ -225,11 +280,11 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                     SquareButton(Icons.Outlined.MoreVert, stringResource(R.string.more)) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         if (hasLink) {
-                            DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ })
-                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) })
+                            DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ }, leadingIcon = { Icon(Icons.Outlined.Extension, null) })
+                            DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
                         }
-                        DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) })
-                        DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() })
+                        DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.StickyNote2, null) })
+                        DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) })
                     }
                 }
             }
@@ -241,14 +296,17 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                     { if (mine) Audio.send(ctx, AudioService.TOGGLE) else listen() }, Modifier.weight(1f).height(56.dp), shape = RoundedCornerShape(20.dp), color = p.deep, contentColor = Color.White,
                 ) {
                     Row(Modifier.fillMaxSize(), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Headphones, null, Modifier.size(22.dp))
+                        if (mine) Equalizer(Audio.playing, Modifier.size(20.dp), p.accent) else Icon(Icons.Outlined.Headphones, null, Modifier.size(22.dp))
                         Text(stringResource(if (mine && Audio.playing) R.string.pause else R.string.listen), style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 if (!web) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else MaterialTheme.colorScheme.tertiaryContainer, tint = if (marker) p.onAccent else p.ink) {
                     marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip)
                 }
-                SquareButton(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, stringResource(if (a.starred) R.string.unstar else R.string.star), size = 56.dp, color = if (a.starred) p.accent else p.raised, tint = if (a.starred) p.onAccent else p.ink) { m.setStarred(a.id, !a.starred) }
+                val starLabel = stringResource(if (a.starred) R.string.unstar else R.string.star)
+                Surface({ m.setStarred(a.id, !a.starred) }, Modifier.size(56.dp).semantics { contentDescription = starLabel }, shape = RoundedCornerShape(16.dp), color = if (a.starred) p.accent else p.raised) {
+                    Box(contentAlignment = Alignment.Center) { StarIcon(a.starred, Modifier.size(22.dp), if (a.starred) p.onAccent else p.ink) }
+                }
                 SquareButton(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next), size = 56.dp, color = p.raised, enabled = next != null) { next?.invoke() }
             }
         },
@@ -330,9 +388,10 @@ private fun font(m: AppModel) = if (m.serif) FontFamily.Serif else Sans
 private fun Preparing(m: AppModel, a: Article) {
     Column {
         Header(m, a, "")
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-            CircularProgressIndicator(Modifier.width(22.dp).height(22.dp), strokeWidth = 2.dp)
-            Text(stringResource(if (Gecko.extensions.any { it.metaData.enabled }) R.string.preparing else R.string.preparing_none), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val ext = m.useExtensions && a.mode != OpenMode.PLAIN && Gecko.extensions.any { it.metaData.enabled }
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(20.dp)) {
+            Text(stringResource(if (ext) R.string.preparing else R.string.preparing_none), style = MaterialTheme.typography.titleMedium, color = LocalPalette.current.soft)
+            ReadingPage(ext)
         }
     }
 }
@@ -364,11 +423,13 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Header(m, a, c.byline)
-                    if (c.warning != null) Text(
-                        stringResource(c.warning),
-                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
+                    if (c.warning != null) Row(
+                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(14.dp),
+                        Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(if (c.warning == R.string.cookie_wall) Icons.Outlined.Cookie else Icons.Outlined.FindInPage, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                        Text(stringResource(c.warning), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
                 }
             }
             marks.find { it.quote.isEmpty() }?.let { n ->

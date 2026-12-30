@@ -21,6 +21,11 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.WbTwilight
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,7 +44,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class Sheet { COLOR, TEXT, READY, SYNC, BACKUP }
+private enum class Sheet { COLOR, TEXT, READY, SYNC, BACKUP, BRIEFING }
 
 @Composable
 fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
@@ -64,9 +69,11 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
         Pair2({ SettingTile(Icons.Outlined.FormatSize, stringResource(R.string.text), "${m.textSize}, " + stringResource(if (m.serif) R.string.with_serif else R.string.without_serif), p.tiles[0], p.ink, it) { sheet = Sheet.TEXT } },
             { SettingTile(Icons.Outlined.DownloadDone, stringResource(R.string.ready_ahead), ready, p.tiles[1], p.ink, it) { sheet = Sheet.READY } })
         Pair2({ SettingTile(Icons.Outlined.Sync, stringResource(R.string.updates), stringResource(syncLabel(m.syncMinutes)), p.tiles[2], p.ink, it) { sheet = Sheet.SYNC } },
-            { SettingTile(Icons.Outlined.FilterAlt, stringResource(R.string.rules), stringResource(R.string.rules_count, m.rules.size), p.tiles[3], p.ink, it) { m.open(Screen.Rules) } })
-        Pair2({ SettingTile(Icons.Outlined.Extension, stringResource(R.string.extensions), stringResource(R.string.manage), p.tiles[0], p.ink, it) { m.open(Screen.Extensions()) } },
-            { SettingTile(Icons.Outlined.Archive, stringResource(R.string.backup), stringResource(R.string.backup_sub), p.card, p.ink, it) { sheet = Sheet.BACKUP } })
+            { SettingTile(Icons.Outlined.WbTwilight, stringResource(R.string.briefing), if (m.briefing) time(ctx, m.briefingAt) else stringResource(R.string.off), p.tiles[3], p.ink, it) { sheet = Sheet.BRIEFING } })
+        Pair2({ SettingTile(Icons.Outlined.FilterAlt, stringResource(R.string.rules), stringResource(R.string.rules_count, m.rules.size), p.tiles[0], p.ink, it) { m.open(Screen.Rules) } },
+            { SettingTile(Icons.Outlined.Extension, stringResource(R.string.extensions), stringResource(R.string.manage), p.tiles[1], p.ink, it) { m.open(Screen.Extensions()) } })
+        Pair2({ SettingTile(Icons.Outlined.Archive, stringResource(R.string.backup), stringResource(R.string.backup_sub), p.card, p.ink, it) { sheet = Sheet.BACKUP } },
+            { SettingTile(Icons.Outlined.Widgets, stringResource(R.string.widget), stringResource(R.string.widget_add), p.card, p.ink, it) { pinWidget(ctx) { m.message = m.str(R.string.widget_manual) } } })
     }
     sheet?.let { s ->
         ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -86,6 +93,7 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
                         SheetTitle(R.string.sync_every); Note(R.string.notify_note)
                         Options(listOf(0, 15, 60, 180, 720).map { it to syncLabel(it) }, m.syncMinutes, m::changeSync)
                     }
+                    Sheet.BRIEFING -> BriefingSheet(m)
                     Sheet.BACKUP -> BackupSheet(m) { sheet = null }
                 }
             }
@@ -211,11 +219,35 @@ private fun TextSheet(m: AppModel) {
     Segments(listOf(false to stringResource(R.string.without_serif_long), true to stringResource(R.string.with_serif_long)), m.serif, m::changeSerif)
 }
 
+private fun time(ctx: android.content.Context, minutes: Int): String =
+    android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, minutes / 60); set(java.util.Calendar.MINUTE, minutes % 60) }.time)
+
+private fun pinWidget(ctx: android.content.Context, manual: () -> Unit) {
+    val w = android.appwidget.AppWidgetManager.getInstance(ctx)
+    if (!w.isRequestPinAppWidgetSupported || !w.requestPinAppWidget(android.content.ComponentName(ctx, Widget::class.java), null, null)) manual()
+}
+
+@Composable
+private fun BriefingSheet(m: AppModel) {
+    val ctx = LocalContext.current; val ask = rememberNotificationRequest(m)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.briefing), Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
+        Switch(m.briefing, { m.changeBriefing(it); if (it) ask() })
+    }
+    Note(R.string.briefing_body)
+    OutlinedButton({
+        android.app.TimePickerDialog(ctx, { _, h, min -> m.changeBriefing(true, h * 60 + min); ask() }, m.briefingAt / 60, m.briefingAt % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
+    }, Modifier.fillMaxWidth().height(54.dp)) { Icon(Icons.Outlined.Schedule, null); Spacer(Modifier.width(10.dp)); Text(time(ctx, m.briefingAt)) }
+    TextButton({ ask(); m.tryBriefing() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.briefing_try)) }
+}
+
 @Composable
 private fun BackupSheet(m: AppModel, done: () -> Unit) {
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { m.importOpml(u); done() } }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/xml")) { u -> if (u != null) { m.exportOpml(u); done() } }
-    SheetTitle(R.string.backup); Note(R.string.opml_import_body)
-    Button({ import.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().height(54.dp), colors = brand()) { Text(stringResource(R.string.opml_import)) }
-    OutlinedButton({ export.launch("albyrss.opml") }, Modifier.fillMaxWidth().height(54.dp)) { Text(stringResource(R.string.opml_export)) }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { m.restore(u); done() } }
+    val full = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) { m.exportBackup(u); done() } }
+    val opml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/xml")) { u -> if (u != null) { m.exportOpml(u); done() } }
+    SheetTitle(R.string.backup); Note(R.string.backup_body)
+    Button({ full.launch("albyrss-backup.json") }, Modifier.fillMaxWidth().height(54.dp), colors = brand()) { Icon(Icons.Outlined.Save, null); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.backup_save)) }
+    OutlinedButton({ restore.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().height(54.dp)) { Icon(Icons.Outlined.Restore, null); Spacer(Modifier.width(10.dp)); Text(stringResource(R.string.backup_restore)) }
+    TextButton({ opml.launch("albyrss.opml") }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.opml_export)) }
 }

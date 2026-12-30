@@ -27,6 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -108,6 +113,12 @@ private val NEWSPAPERS = listOf(
     Suggestion("The Guardian", "https://www.theguardian.com/international/rss"),
 )
 
+private val COMMUNITIES = listOf(
+    Suggestion("Caffè Italia · Feddit", "https://feddit.it/feeds/c/caffeitalia.xml?sort=Active"),
+    Suggestion("Le Alternative · Feddit", "https://feddit.it/feeds/c/lealternative.xml?sort=Active"),
+    Suggestion("Technology · Lemmy", "https://lemmy.world/feeds/c/technology.xml?sort=Active"),
+)
+
 @Composable
 fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(m, R.string.add_feed) { pad ->
     var tab by remember { mutableIntStateOf(if (podcastTab) 2 else 0) }
@@ -122,7 +133,7 @@ fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(
     fun main() {
         val t = text
         when (tab) {
-            0 -> add(t)
+            0, 3 -> add(t)
             1 -> { busy = t; error = null; m.followWords(t, folder) { finish(t, it); if (it == null) text = "" } }
             else -> {
                 busy = t; error = null
@@ -153,26 +164,28 @@ fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(
     LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding()) {
         item {
             Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(R.string.tab_sites, R.string.tab_words, R.string.tab_podcasts).forEachIndexed { i, label ->
-                        FilterChip(tab == i, { tab = i; error = null }, { Text(stringResource(label)) })
+                Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    listOf(R.string.tab_sites to Icons.Outlined.Public, R.string.tab_words to Icons.Outlined.Tag, R.string.tab_podcasts to Icons.Outlined.Mic, R.string.tab_social to Icons.Outlined.Forum).forEachIndexed { i, (label, icon) ->
+                        FilterChip(tab == i, { tab = i; error = null }, { Text(stringResource(label)) }, leadingIcon = { Icon(icon, null, Modifier.size(18.dp)) })
                     }
                 }
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text(stringResource(listOf(R.string.add_hint, R.string.words_hint, R.string.podcast_hint)[tab])) })
+                    label = { Text(stringResource(listOf(R.string.add_hint, R.string.words_hint, R.string.podcast_hint, R.string.social_hint)[tab])) })
                 OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
                 Button(onClick = { main() }, Modifier.fillMaxWidth(), colors = brand(), enabled = text.isNotBlank() && busy == null) {
                     if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text(stringResource(if (tab == 2) R.string.search else R.string.follow))
                 }
                 error?.takeIf { it.first == text }?.let { Text(it.second, color = MaterialTheme.colorScheme.error) }
-                val note = when (tab) { 0 -> R.string.reddit_note; 1 -> R.string.words_note; else -> null }
+                val note = when (tab) { 0 -> R.string.reddit_note; 1 -> R.string.words_note; 3 -> R.string.social_note; else -> null }
                 note?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (tab == 2 && podcasts?.isEmpty() == true) Text(stringResource(R.string.podcast_none))
             }
             if (tab == 0) Section(R.string.suggested)
+            if (tab == 3) Section(R.string.communities)
         }
         if (tab == 0) items(NEWSPAPERS) { s -> Row1(s.name, "", null, s.url) }
+        if (tab == 3) items(COMMUNITIES) { s -> Row1(s.name, "", null, s.url) }
         if (tab == 2) items(podcasts.orEmpty()) { p -> Row1(p.title, p.author, p.image, p.url) }
     }
 }

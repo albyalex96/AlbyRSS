@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** [audio] = puntata da riprodurre; null = articolo da leggere ad alta voce. */
-data class Track(val id: Long, val title: String, val source: String, val audio: String?)
+data class Track(val id: Long, val title: String, val source: String, val audio: String?, val image: String? = null)
 
 /** Stato dell'ascolto, letto dalle schermate. */
 object Audio {
@@ -47,6 +47,9 @@ object Audio {
     var speed by mutableFloatStateOf(1f)
     var hasNext by mutableStateOf(false)
     var error by mutableStateOf<Int?>(null)
+    /** Quando fermarsi (orologio di sistema); [END] = a fine puntata o articolo. */
+    var sleepAt by mutableStateOf<Long?>(null)
+    const val END = -1L
     val queue = ArrayDeque<Track>()
 
     fun play(ctx: Context, tracks: List<Track>) {
@@ -63,7 +66,8 @@ object Audio {
 class AudioService : Service() {
     companion object {
         const val PLAY = "play"; const val TOGGLE = "toggle"; const val NEXT = "next"; const val STOP = "stop"
-        const val SEEK = "seek"; const val SPEED = "speed"
+        const val SEEK = "seek"; const val SPEED = "speed"; const val SKIP = "skip"; const val BRIEF = "brief"
+        const val JUMP = 15_000
         private const val NOTIFICATION = 77
     }
 
@@ -110,6 +114,8 @@ class AudioService : Service() {
                 override fun onSkipToNext() = next()
                 override fun onStop() = stopAll()
                 override fun onSeekTo(pos: Long) = seek(pos.toInt())
+                override fun onFastForward() = skip(1)
+                override fun onRewind() = skip(-1)
             })
             isActive = true
         }
@@ -118,6 +124,7 @@ class AudioService : Service() {
         scope.launch {
             while (true) {
                 delay(1000)
+                Audio.sleepAt?.let { if (it != Audio.END && System.currentTimeMillis() >= it) { Audio.sleepAt = null; pause() } }
                 val p = player
                 if (p != null && prepared && Audio.playing) {
                     Audio.position = p.currentPosition
@@ -132,12 +139,33 @@ class AudioService : Service() {
             PLAY -> { foreground(); next() }
             TOGGLE -> if (Audio.playing) pause() else resume()
             NEXT -> next()
+            SKIP -> skip(intent.getIntExtra("value", 1))
+            BRIEF -> {   // dalla notifica del mattino o dal widget
+                foreground()
+                scope.launch {
+                    val list = withContext(Dispatchers.IO) { store.briefing(Briefing.SIZE) }
+                    Audio.queue.clear(); Audio.queue.addAll(list.map { Track(it.id, it.title, it.feedTitle, null, it.image) })
+                    next()
+                }
+            }
             SEEK -> seek(intent.getIntExtra("value", 0))
             SPEED -> { applySpeed() }
             STOP -> stopAll()
             else -> if (Audio.track == null) stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    /** Quindici secondi nei podcast, un paragrafo nella lettura. */
+    private fun skip(way: Int) {
+        val end = (Audio.duration - 1).coerceAtLeast(0)
+        if (Audio.track?.audio != null) { if (prepared) seek((player!!.currentPosition + way * JUMP).coerceIn(0, end)) }
+        else seek((Audio.position + way).coerceIn(0, end))
+    }
+
+    /** Finito da solo: rispetta il timer "a fine puntata". */
+    private fun ended() {
+        if (Audio.sleepAt == Audio.END) { Audio.sleepAt = null; stopAll() } else next()
     }
 
     private fun next() {
@@ -160,12 +188,12 @@ class AudioService : Service() {
     // ---------- Podcast ----------
 
     private suspend fun startPodcast(t: Track, url: String) {
-        val at = withContext(Dispatchers.IO) { store.position(t.id) }
+        val (at, file) = withContext(Dispatchers.IO) { store.position(t.id) to store.article(t.id)?.file?.takeIf { java.io.File(it).exists() } }
         val p = MediaPlayer()
         player = p; prepared = false
         try {
             p.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            p.setDataSource(url)
+            p.setDataSource(file ?: url)
             p.setOnPreparedListener {
                 if (player !== p) return@setOnPreparedListener
                 prepared = true
@@ -176,9 +204,9 @@ class AudioService : Service() {
             }
             p.setOnCompletionListener {
                 if (player !== p) return@setOnCompletionListener
-                scope.launch(Dispatchers.IO) { store.setPosition(t.id, 0) }
+                CoroutineScope(Dispatchers.IO).launch { store.setPosition(t.id, 0); Downloads.remove(this@AudioService, t.id) }
                 prepared = false
-                next()
+                ended()
             }
             p.setOnErrorListener { _, _, _ -> if (player === p) fail(R.string.err_audio); true }
             p.prepareAsync()
@@ -231,7 +259,7 @@ class AudioService : Service() {
     private fun say() {
         if (!Audio.playing) return
         val i = Audio.position
-        if (i >= chunks.size) { next(); return }
+        if (i >= chunks.size) { ended(); return }
         tts?.setSpeechRate(Audio.speed)
         if (tts?.speak(chunks[i], TextToSpeech.QUEUE_FLUSH, null, "$turn/$i") != TextToSpeech.SUCCESS) fail(R.string.err_tts)
     }
@@ -298,7 +326,7 @@ class AudioService : Service() {
 
     private fun stopAll() {
         release()
-        Audio.track = null; Audio.playing = false; Audio.error = null; Audio.queue.clear()
+        Audio.track = null; Audio.playing = false; Audio.error = null; Audio.queue.clear(); Audio.sleepAt = null
         audio.abandonAudioFocusRequest(focus)
         if (wake.isHeld) wake.release()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -318,21 +346,23 @@ class AudioService : Service() {
 
     // ---------- Notifica e comandi di sistema ----------
 
-    private fun command(action: String): PendingIntent =
-        PendingIntent.getService(this, action.hashCode(), Intent(this, AudioService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun command(action: String, value: Int): PendingIntent =
+        PendingIntent.getService(this, action.hashCode() + value, Intent(this, AudioService::class.java).setAction(action).putExtra("value", value), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun notification(): Notification {
         val t = Audio.track
-        fun action(icon: Int, label: Int, a: String) =
-            Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), getString(label), command(a)).build()
+        fun action(icon: Int, label: Int, a: String, value: Int = 0) =
+            Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), getString(label), command(a, value)).build()
         val b = Notification.Builder(this, Notifier.AUDIO).setSmallIcon(R.drawable.ic_stat).setOngoing(Audio.playing)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentTitle(t?.title ?: getString(R.string.app_name)).setContentText(Audio.error?.let { getString(it) } ?: t?.source)
             .setContentIntent(Notifier.openArticle(this, t?.id))
+            .addAction(action(android.R.drawable.ic_media_rew, R.string.skip_back, SKIP, -1))
             .addAction(if (Audio.playing) action(android.R.drawable.ic_media_pause, R.string.pause, TOGGLE) else action(android.R.drawable.ic_media_play, R.string.play, TOGGLE))
+        b.addAction(action(android.R.drawable.ic_media_ff, R.string.skip_forward, SKIP, 1))
         if (Audio.hasNext) b.addAction(action(android.R.drawable.ic_media_next, R.string.next, NEXT))
         b.addAction(action(android.R.drawable.ic_menu_close_clear_cancel, R.string.close, STOP))
-        return b.setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0)).build()
+        return b.setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build()
     }
 
     private fun foreground() {
@@ -347,6 +377,7 @@ class AudioService : Service() {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, if (podcast) Audio.duration.toLong() else -1L).build())
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND or
                 (if (Audio.hasNext) PlaybackState.ACTION_SKIP_TO_NEXT else 0L) or (if (podcast) PlaybackState.ACTION_SEEK_TO else 0L))
             .setState(if (Audio.playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, if (podcast) Audio.position.toLong() else PlaybackState.PLAYBACK_POSITION_UNKNOWN, Audio.speed)
             .build())

@@ -4,6 +4,15 @@ package it.albyrss.app
 
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +35,23 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Subject
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.ExtensionOff
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material.icons.outlined.ViewHeadline
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -33,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,12 +108,16 @@ private fun NavBar(m: AppModel) {
             val items = listOf(Icons.Outlined.GridView to R.string.tab_today, Icons.Outlined.Subject to R.string.tab_sources, Icons.Outlined.Headphones to R.string.tab_listen, Icons.Outlined.StarBorder to R.string.tab_saved)
             items.forEachIndexed { i, (icon, label) ->
                 val on = m.tab == i
+                val pop by animateFloatAsState(if (on) 1.12f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "scheda")
+                val pill by animateColorAsState(if (on) p.accent else p.accent.copy(alpha = 0f), label = "pillola")
                 Column(
                     Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).selectableItem(on) { m.go(i) },
                     Arrangement.Center, Alignment.CenterHorizontally,
                 ) {
-                    Box(Modifier.size(52.dp, 30.dp).clip(RoundedCornerShape(15.dp)).background(if (on) p.accent else Color.Transparent), Alignment.Center) {
-                        Icon(icon, null, Modifier.size(22.dp), if (on) p.onAccent else p.soft)
+                    Box(Modifier.size(52.dp, 30.dp).clip(RoundedCornerShape(15.dp)).background(pill), Alignment.Center) {
+                        val tint = if (on) p.onAccent else p.soft
+                        // L'icona di Ascolta diventa un equalizzatore mentre qualcosa suona.
+                        if (i == Tabs.LISTEN && Audio.track != null) Equalizer(Audio.playing, Modifier.scale(pop), tint) else Icon(icon, null, Modifier.size(22.dp).scale(pop), tint)
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = if (on) p.ink else p.soft)
@@ -132,26 +163,27 @@ private fun HomeHeader(m: AppModel, search: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (m.tab == Tabs.TODAY && m.filter == Filter.All) DayIcon(Modifier.size(32.dp))
             Text(title(m), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = (-0.8).sp, lineHeight = 36.sp))
             SquareButton(Icons.Outlined.Search, stringResource(R.string.search), onClick = search)
             Box {
                 SquareButton(Icons.Outlined.MoreVert, stringResource(R.string.more)) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(stringResource(R.string.mark_all_read)) }, { menu = false; m.markAllRead() })
-                    DropdownMenuItem({ Text(stringResource(if (m.unreadOnly) R.string.show_all else R.string.only_unread)) }, { menu = false; m.toggleUnreadOnly() })
-                    DropdownMenuItem({ Text(stringResource(R.string.refresh)) }, { menu = false; m.refresh() })
+                    DropdownMenuItem({ Text(stringResource(R.string.mark_all_read)) }, { menu = false; m.markAllRead() }, leadingIcon = { Icon(Icons.Outlined.DoneAll, null) })
+                    DropdownMenuItem({ Text(stringResource(if (m.unreadOnly) R.string.show_all else R.string.only_unread)) }, { menu = false; m.toggleUnreadOnly() }, leadingIcon = { Icon(if (m.unreadOnly) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, null) })
+                    DropdownMenuItem({ Text(stringResource(R.string.refresh)) }, { menu = false; m.refresh() }, leadingIcon = { Icon(Icons.Outlined.Refresh, null) })
                     HorizontalDivider()
-                    for ((s, label) in listOf(ListStyle.MAGAZINE to R.string.layout_mosaic, ListStyle.CARDS to R.string.layout_cards, ListStyle.COMPACT to R.string.layout_compact))
-                        DropdownMenuItem({ Text(stringResource(label)) }, { menu = false; m.changeStyle(s) }, leadingIcon = { RadioButton(m.style == s, null) })
+                    for ((s, label, icon) in listOf(Triple(ListStyle.MAGAZINE, R.string.layout_mosaic, Icons.Outlined.GridView), Triple(ListStyle.CARDS, R.string.layout_cards, Icons.Outlined.ViewAgenda), Triple(ListStyle.COMPACT, R.string.layout_compact, Icons.Outlined.ViewHeadline)))
+                        DropdownMenuItem({ Text(stringResource(label)) }, { menu = false; m.changeStyle(s) }, leadingIcon = { Icon(icon, null) }, trailingIcon = { if (m.style == s) Icon(Icons.Outlined.Check, stringResource(R.string.selected)) })
                     HorizontalDivider()
-                    DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { menu = false; m.open(Screen.Settings) })
+                    DropdownMenuItem({ Text(stringResource(R.string.settings)) }, { menu = false; m.open(Screen.Settings) }, leadingIcon = { Icon(Icons.Outlined.Settings, null) })
                 }
             }
         }
         if (m.tab == Tabs.TODAY) {
             val mine = m.feeds.filter { f -> !f.isReddit && when (val x = m.filter) { is Filter.Folder -> f.folder == x.name; is Filter.OfFeed -> f.id == x.id; else -> true } }
             val n = mine.sumOf { it.unread }
-            Text(pluralStringResource(R.plurals.unread, n, n), Modifier.padding(top = 4.dp), color = LocalPalette.current.soft)
+            RollingText(pluralStringResource(R.plurals.unread, n, n), MaterialTheme.typography.bodyLarge, LocalPalette.current.soft, Modifier.padding(top = 4.dp))
         }
     }
     when (m.tab) {
@@ -211,7 +243,7 @@ private fun Sources(m: AppModel) {
             Text(stringResource(R.string.reddit), Modifier.padding(start = 20.dp, top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge)
             Group {
                 for (f in subs) FeedRow(f, { m.open(Screen.Reddit(f.url)) }) { editing = f }
-                SourceRow({ FeedBadge("Reddit", 38) }, stringResource(R.string.reddit_login), 0) { m.open(Screen.Reddit(REDDIT_LOGIN)) }
+                SourceRow({ Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(p.raised), Alignment.Center) { Icon(Icons.AutoMirrored.Outlined.Login, null, Modifier.size(20.dp), p.ink) } }, stringResource(R.string.reddit_login), 0) { m.open(Screen.Reddit(REDDIT_LOGIN)) }
             }
         }
     }
@@ -250,6 +282,8 @@ private fun FeedRow(f: Feed, onClick: () -> Unit, onEdit: () -> Unit) {
     Row(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onEdit).heightIn(min = 56.dp).padding(start = 14.dp, end = 4.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         FeedBadge(f.title, site = f.site)
         Text(f.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+        CompositionLocalProvider(LocalContentColor provides LocalPalette.current.soft) { KindIcon(f.kind) }
+        if (f.notify) Icon(Icons.Outlined.NotificationsActive, stringResource(R.string.notify_feed), Modifier.size(16.dp), LocalPalette.current.soft)
         if (f.error != null) Icon(Icons.Outlined.ErrorOutline, stringResource(R.string.feed_error, f.error), Modifier.size(18.dp), MaterialTheme.colorScheme.error)
         Count(f.unread)
         IconButton(onClick = onEdit) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.edit), Modifier.size(18.dp), LocalPalette.current.soft) }
@@ -261,6 +295,7 @@ private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
     var title by remember { mutableStateOf(f.title) }
     var folder by remember { mutableStateOf(f.folder) }
     var notify by remember { mutableStateOf(f.notify) }
+    var mode by remember { mutableStateOf(f.mode) }
     val ask = rememberNotificationRequest(m)
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
@@ -277,17 +312,22 @@ private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
         onDismissRequest = done,
         title = { Text(stringResource(R.string.edit)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 f.error?.let { Text(stringResource(R.string.feed_error, it), color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
                 if (!f.isReddit) OutlinedTextField(folder, { folder = it }, label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
                 if (!f.isReddit) Row(Modifier.fillMaxWidth().clickable { notify = !notify; if (notify) ask() }, verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.notify_feed), Modifier.weight(1f)); Switch(notify, { notify = it; if (it) ask() })
                 }
+                if (!f.isReddit && f.kind != SourceKind.VIDEO && f.kind != SourceKind.PODCAST) {
+                    Text(stringResource(R.string.open_mode), style = MaterialTheme.typography.titleSmall)
+                    for ((v, label, icon) in listOf(Triple(OpenMode.AUTO, R.string.mode_auto, Icons.Outlined.Extension), Triple(OpenMode.PLAIN, R.string.mode_plain, Icons.Outlined.ExtensionOff), Triple(OpenMode.WEB, R.string.mode_web, Icons.Outlined.Public), Triple(OpenMode.FEED, R.string.mode_feed, Icons.Outlined.Subject)))
+                        Row(Modifier.fillMaxWidth().clickable { mode = v }.heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { RadioButton(mode == v, null); Icon(icon, null, Modifier.size(20.dp)); Text(stringResource(label)) }
+                }
                 TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.unfollow), color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder, notify); done() }) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder, notify, mode); done() }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = done) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -315,7 +355,7 @@ private fun ArticleList(m: AppModel, header: Boolean, search: () -> Unit) {
         if (m.articles.isEmpty()) item { Empty(m, Modifier.fillParentMaxHeight(0.6f).fillMaxWidth()) }
         val open = { i: Int -> m.open(Screen.Reader(i)) }
         val side = Modifier.padding(horizontal = 14.dp)
-        when (m.style) {
+        when (if (m.tab == Tabs.LISTEN) ListStyle.CARDS else m.style) {
             ListStyle.MAGAZINE -> {
                 val rows = mosaic(m.articles.size)
                 items(rows.size, key = { m.articles[rows[it].first].id }) { r ->
@@ -326,7 +366,7 @@ private fun ArticleList(m: AppModel, header: Boolean, search: () -> Unit) {
                     }
                 }
             }
-            ListStyle.CARDS -> items(m.articles.size, key = { m.articles[it].id }) { i -> Tile(m, i, side.fillMaxWidth(), i % 5 == 0, true, open) }
+            ListStyle.CARDS -> items(m.articles.size, key = { m.articles[it].id }) { i -> Tile(m, i, side.fillMaxWidth(), i % 5 == 0 && m.tab != Tabs.LISTEN, m.tab != Tabs.LISTEN, open) }
             ListStyle.COMPACT -> items(m.articles.size, key = { m.articles[it].id }) { i -> CompactRow(m, i, open) }
         }
     }
@@ -335,6 +375,13 @@ private fun ArticleList(m: AppModel, header: Boolean, search: () -> Unit) {
 /** Colore del riquadro in base alla posizione: vicini sempre diversi. Letto = sbiadito. */
 @Composable
 private fun tileColor(index: Int, hero: Boolean, read: Boolean): Pair<Color, Color> {
+    val (bg, ink) = tileTarget(index, hero, read)
+    // Leggendo, il colore sbiadisce sotto gli occhi invece di saltare.
+    return animateColorAsState(bg, tween(450), label = "fondo").value to animateColorAsState(ink, tween(450), label = "testo").value
+}
+
+@Composable
+private fun tileTarget(index: Int, hero: Boolean, read: Boolean): Pair<Color, Color> {
     val p = LocalPalette.current
     val c = if (hero) p.accent else when (index % 7) { 1 -> p.tiles[0]; 2 -> p.tiles[1]; 3 -> p.tiles[2]; 4 -> p.tiles[3]; 5 -> p.tiles[0]; 6 -> p.card; else -> p.tiles[1] }
     return if (read) c.copy(alpha = if (p.dark) 0.35f else 0.28f).compositeOver(MaterialTheme.colorScheme.background) to p.soft
@@ -345,14 +392,27 @@ private val Article.time get() = listOfNotNull(duration?.let(::clock), ago(publi
 
 @Composable
 private fun Marks(a: Article) {
-    if (a.audio != null) Icon(Icons.Outlined.Headphones, null, Modifier.size(16.dp))
-    if (a.ready) Icon(Icons.Outlined.DownloadDone, stringResource(R.string.ready), Modifier.size(16.dp))
+    if (Audio.track?.id == a.id) Equalizer(Audio.playing, Modifier.size(16.dp)) else KindIcon(a.kind)
+    val at = Downloads.progress[a.id]
+    if (at != null) CircularProgressIndicator({ at.coerceAtLeast(0f) }, Modifier.size(15.dp), LocalContentColor.current, 2.dp, LocalContentColor.current.copy(alpha = 0.25f))
+    // Compare nel momento in cui l'articolo è pronto (o la puntata è sul telefono).
+    AnimatedVisibility(a.ready && a.audio == null || a.file != null, enter = scaleIn(spring(Spring.DampingRatioMediumBouncy)) + fadeIn(), exit = fadeOut()) {
+        Icon(Icons.Outlined.DownloadDone, stringResource(R.string.ready), Modifier.size(16.dp))
+    }
+}
+
+@Composable
+private fun swipes(m: AppModel, a: Article): Pair<SwipeAction, SwipeAction> {
+    val p = LocalPalette.current
+    return SwipeAction(if (a.read) Icons.Outlined.MarkEmailUnread else Icons.Outlined.DoneAll, stringResource(if (a.read) R.string.mark_unread else R.string.mark_read), p.deep, Color.White) { m.setRead(a.id, !a.read) } to
+        SwipeAction(if (a.starred) Icons.Outlined.StarBorder else Icons.Outlined.Star, stringResource(if (a.starred) R.string.unstar else R.string.star), p.accent, p.onAccent) { m.setStarred(a.id, !a.starred) }
 }
 
 @Composable
 private fun StarButton(m: AppModel, a: Article) {
     IconButton(onClick = { m.setStarred(a.id, !a.starred) }, Modifier.size(40.dp)) {
-        Icon(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, stringResource(if (a.starred) R.string.unstar else R.string.star), Modifier.size(20.dp))
+        val label = stringResource(if (a.starred) R.string.unstar else R.string.star)
+        StarIcon(a.starred, Modifier.size(20.dp).semantics { contentDescription = label })
     }
 }
 
@@ -360,23 +420,31 @@ private fun StarButton(m: AppModel, a: Article) {
 private fun Tile(m: AppModel, i: Int, modifier: Modifier, hero: Boolean, image: Boolean, open: (Int) -> Unit) {
     val a = m.articles.getOrNull(i) ?: return
     val (bg, ink) = tileColor(i, hero, a.read)
-    Surface(modifier, RoundedCornerShape(if (hero) 28.dp else 24.dp), bg, ink) {
+    val shape = RoundedCornerShape(if (hero) 28.dp else 24.dp)
+    val (right, left) = swipes(m, a)
+    Swipeable(right, left, shape, modifier) { Surface(Modifier.fillMaxWidth(), shape, bg, ink) {
         Column(Modifier.combinedClickable(onClick = { open(i) }, onLongClick = { m.setRead(a.id, !a.read) }).padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 8.dp)) {
             Text(a.title, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall.copy(fontSize = if (hero) 27.sp else 21.sp, lineHeight = if (hero) 30.sp else 25.sp, letterSpacing = (-0.4).sp))
             if (image && a.image != null) AsyncImage(a.image, null, Modifier.padding(top = 12.dp).fillMaxWidth().aspectRatio(if (hero) 1.9f else 2.3f).clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.raised), contentScale = ContentScale.Crop, alpha = if (a.read) 0.6f else 1f)
             Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
                 Text("${a.feedTitle} · ${a.time}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                Marks(a); StarButton(m, a)
+                Marks(a)
+                if (a.audio != null) {
+                    DownloadButton(a)
+                    IconButton({ m.listen(i) }, Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.play)) }
+                }
+                StarButton(m, a)
             }
         }
-    }
+    } }
 }
 
 @Composable
 private fun SmallTile(m: AppModel, i: Int, modifier: Modifier, open: (Int) -> Unit) {
     val a = m.articles.getOrNull(i) ?: return
     val (bg, ink) = tileColor(i, false, a.read)
-    Surface(modifier, RoundedCornerShape(24.dp), bg, ink) {
+    val (right, left) = swipes(m, a)
+    Swipeable(right, left, RoundedCornerShape(24.dp), modifier) { Surface(Modifier.fillMaxSize(), RoundedCornerShape(24.dp), bg, ink) {
         Column(Modifier.combinedClickable(onClick = { open(i) }, onLongClick = { m.setRead(a.id, !a.read) }).padding(start = 16.dp, end = 12.dp, top = 15.dp, bottom = 12.dp), Arrangement.SpaceBetween) {
             Text(a.title, maxLines = 6, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 21.sp))
             Column(Modifier.padding(top = 12.dp)) {
@@ -388,15 +456,16 @@ private fun SmallTile(m: AppModel, i: Int, modifier: Modifier, open: (Int) -> Un
                 }
             }
         }
-    }
+    } }
 }
 
 @Composable
 private fun CompactRow(m: AppModel, i: Int, open: (Int) -> Unit) {
     val a = m.articles.getOrNull(i) ?: return
     val p = LocalPalette.current
-    Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = { open(i) }, onLongClick = { m.setRead(a.id, !a.read) }).padding(horizontal = 20.dp, vertical = 11.dp),
+    val (right, left) = swipes(m, a)
+    Swipeable(right, left, RoundedCornerShape(0.dp)) { Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).combinedClickable(onClick = { open(i) }, onLongClick = { m.setRead(a.id, !a.read) }).padding(horizontal = 20.dp, vertical = 11.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(if (a.read) p.raised else p.accent))
@@ -407,7 +476,7 @@ private fun CompactRow(m: AppModel, i: Int, open: (Int) -> Unit) {
                 Marks(a)
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -420,6 +489,8 @@ private fun Empty(m: AppModel, modifier: Modifier) {
             m.feeds.none { !it.isReddit } -> R.string.empty_none to R.string.empty_none_body
             else -> R.string.empty_read to R.string.empty_read_body
         }
+        EmptyArt(when (title) { R.string.empty_search -> Icons.Outlined.SearchOff; R.string.empty_podcasts -> Icons.Outlined.Mic; R.string.empty_starred -> Icons.Outlined.StarBorder; R.string.empty_none -> Icons.Outlined.Newspaper; else -> null })
+        Spacer(Modifier.height(18.dp))
         Text(stringResource(title), style = MaterialTheme.typography.headlineSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         body?.let { Spacer(Modifier.height(8.dp)); Text(stringResource(it), color = LocalPalette.current.soft, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
         if (title == R.string.empty_none || title == R.string.empty_podcasts) {

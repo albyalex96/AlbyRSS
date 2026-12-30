@@ -9,6 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +29,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
@@ -47,7 +53,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); model.visible = true }
+    override fun onStart() { super.onStart(); model.visible = true; model.returned() }
     override fun onStop() { super.onStop(); model.visible = false }
 
     override fun onNewIntent(intent: Intent) {
@@ -75,6 +81,7 @@ private fun Root(m: AppModel) {
     LaunchedEffect(Gecko.openRequest) {
         Gecko.openRequest?.let { Gecko.openRequest = null; Gecko.closePopup(); m.open(Screen.Browser(it)) }
     }
+    LaunchedEffect(Downloads.changed.intValue) { if (Downloads.changed.intValue > 0) m.refreshFiles() }
     LaunchedEffect(Gecko.changes) { if (Gecko.changes > 0) m.load() }
     BackHandler(enabled = m.stack.size > 1) { m.back() }
     val saved = rememberSaveableStateHolder()
@@ -82,8 +89,14 @@ private fun Root(m: AppModel) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         Box(if (bar) Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars) else Modifier.weight(1f)) {
-        val top = m.stack.last()
-        key(m.stack.size, top) {
+        // Avanti = la schermata entra da destra; indietro = torna da dove era venuta.
+        AnimatedContent(
+            m.stack.size to m.stack.last(), Modifier.fillMaxSize(),
+            transitionSpec = {
+                val way = if (targetState.first >= initialState.first) 1 else -1
+                (slideInHorizontally(tween(240)) { it / 5 * way } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(240)) { -it / 8 * way } + fadeOut(tween(140)))
+            }, label = "schermata",
+        ) { (_, top) ->
             when (top) {
                 Screen.Home -> saved.SaveableStateProvider("home") { HomeScreen(m) }   // conserva il punto dell'elenco
                 is Screen.Add -> AddScreen(m, top.text, top.podcasts)

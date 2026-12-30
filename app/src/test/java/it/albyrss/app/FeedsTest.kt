@@ -136,5 +136,21 @@ Riga 2</media:description></media:group></entry></feed>""", "https://www.youtube
         assertFalse(cookieWall(p("Il Garante ha multato un sito per i cookie. La società ha detto che farà ricorso contro la decisione.")))
     }
 
+    @Test fun social() {
+        assertEquals("https://feddit.it/feeds/c/italia.xml?sort=Active", socialFeed("!italia@feddit.it"))
+        assertEquals("https://lemmy.world/feeds/c/tech.xml?sort=Active", socialFeed("https://lemmy.world/c/tech/"))
+        assertEquals("https://feddit.it/feeds/c/tech@lemmy.world.xml?sort=Active", socialFeed("https://feddit.it/c/tech@lemmy.world"))
+        assertEquals("https://mastodon.social/@Gargron.rss", socialFeed("@Gargron@mastodon.social"))
+        assertEquals("https://bsky.app/profile/bsky.app/rss", socialFeed("https://bsky.app/profile/bsky.app"))
+        assertEquals("https://bsky.app/profile/a.bsky.social/rss", socialFeed("@a.bsky.social"))
+        for (x in listOf("ansa.it", "https://www.ansa.it/c", "r/italy", "@nome", "https://www.youtube.com/@BBCNews")) assertNull(x, socialFeed(x))
+        assertEquals(SourceKind.SOCIAL, sourceKind(socialFeed("@Gargron@mastodon.social")!!, false))
+        assertEquals(SourceKind.SOCIAL, sourceKind(socialFeed("!italia@feddit.it")!!, false))
+        assertEquals(SourceKind.NEWS, sourceKind("https://www.ilpost.it/feed/", false))
+        assertEquals(SourceKind.PODCAST, sourceKind("https://x.it/feed", true))
+    }
+
+    @Test fun aTurno() = assertEquals(listOf("a1", "b1", "a2", "a3"), takeTurns(listOf("a1", "a2", "a3", "a4", "b1"), 4) { it[0] })
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }

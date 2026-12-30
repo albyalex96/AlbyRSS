@@ -34,16 +34,19 @@ fun Throwable.text(ctx: Context): String =
 
 data class Feed(
     val id: Long, val url: String, val title: String, val site: String?, val folder: String,
-    val isReddit: Boolean, val error: String?, val unread: Int, val notify: Boolean,
+    val isReddit: Boolean, val error: String?, val unread: Int, val notify: Boolean, val mode: OpenMode, val kind: SourceKind,
 )
 
 data class Article(
     val id: Long, val feedId: Long, val feedTitle: String, val title: String, val link: String, val summary: String,
     val image: String?, val author: String?, val published: Long, val read: Boolean, val starred: Boolean, val ready: Boolean,
-    val audio: String?, val duration: Int?,
+    val audio: String?, val duration: Int?, val mode: OpenMode, val kind: SourceKind, val file: String?,
 )
 
-enum class RuleAction { HIDE, NOTIFY, STAR }
+enum class RuleAction { HIDE, NOTIFY, STAR, KEEP }
+
+/** Come aprire gli articoli di una fonte. */
+enum class OpenMode { AUTO, WEB, PLAIN, FEED }
 
 /** Regola sulle parole. [feedId] ha la precedenza su [folder]; entrambi null = ovunque. */
 data class Rule(val id: Long, val words: String, val inText: Boolean, val feedId: Long?, val folder: String?, val action: RuleAction)
@@ -54,7 +57,7 @@ data class Note(val id: Long, val itemId: Long, val quote: String, val note: Str
 data class Alert(val id: Long, val title: String, val feedTitle: String)
 
 /** Articolo ancora da preparare. */
-data class Pending(val id: Long, val link: String)
+data class Pending(val id: Long, val link: String, val plain: Boolean = false)
 
 sealed interface Filter {
     data object All : Filter
@@ -64,7 +67,7 @@ sealed interface Filter {
     data class OfFeed(val id: Long) : Filter
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 3) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 4) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -80,6 +83,12 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
             tried INTEGER NOT NULL DEFAULT 0, UNIQUE(feed_id, guid))""")
         db.execSQL("CREATE INDEX items_date ON items(published DESC)")
         version3(db)
+        version4(db)
+    }
+
+    private fun version4(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE feeds ADD COLUMN mode INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE items ADD COLUMN file TEXT")
     }
 
     private fun version3(db: SQLiteDatabase) {
@@ -101,20 +110,25 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) {
         if (old < 2) db.execSQL("ALTER TABLE items ADD COLUMN tried INTEGER NOT NULL DEFAULT 0")
         if (old < 3) version3(db)
+        if (old < 4) version4(db)
     }
 
     private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
 
     fun feeds(): List<Feed> = readableDatabase.rawQuery(
         """SELECT f.id, f.url, f.title, f.site, f.folder, f.reddit, f.error,
-           (SELECT COUNT(*) FROM items i WHERE i.feed_id = f.id AND i.read = 0 AND i.hidden = 0), f.notify
-           FROM feeds f ORDER BY f.folder COLLATE NOCASE, f.title COLLATE NOCASE""", null
+           (SELECT COUNT(*) FROM items i WHERE i.feed_id = f.id AND i.read = 0 AND i.hidden = 0), f.notify, f.mode,
+           EXISTS(SELECT 1 FROM items i WHERE i.feed_id = f.id AND i.audio IS NOT NULL)
+           FROM feeds f WHERE f.url <> '$SAVED_FEED' ORDER BY f.folder COLLATE NOCASE, f.title COLLATE NOCASE""", null
     ).use { c ->
-        buildList { while (c.moveToNext()) add(Feed(c.getLong(0), c.getString(1), c.getString(2), c.str(3), c.getString(4), c.getInt(5) == 1, c.str(6), c.getInt(7), c.getInt(8) == 1)) }
+        buildList { while (c.moveToNext()) add(Feed(c.getLong(0), c.getString(1), c.getString(2), c.str(3), c.getString(4), c.getInt(5) == 1, c.str(6), c.getInt(7), c.getInt(8) == 1,
+            mode(c.getInt(9)), sourceKind(c.getString(1), c.getInt(10) == 1))) }
     }
 
+    private fun mode(v: Int) = OpenMode.entries.getOrElse(v) { OpenMode.AUTO }
+
     private fun where(filter: Filter, args: MutableList<String>): String = when (filter) {
-        Filter.All -> "1"
+        Filter.All -> "f.url <> '$SAVED_FEED'"
         Filter.Starred -> "i.starred = 1"
         Filter.Audio -> "i.audio IS NOT NULL"
         is Filter.Folder -> { args += filter.name; "f.folder = ?" }
@@ -138,13 +152,13 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     private fun articlesWhere(w: String, args: List<String>): List<Article> {
         return readableDatabase.rawQuery(
             """SELECT i.id, i.feed_id, f.title, i.title, i.link, i.summary, i.image, i.author, i.published, i.read, i.starred,
-                      i.full IS NOT NULL, i.audio, i.duration
+                      i.full IS NOT NULL, i.audio, i.duration, f.mode, f.url, i.file
                FROM items i JOIN feeds f ON f.id = i.feed_id WHERE $w ORDER BY i.published DESC LIMIT 500""", args.toTypedArray()
         ).use { c ->
             buildList {
                 while (c.moveToNext()) add(Article(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4),
                     c.getString(5), c.str(6), c.str(7), c.getLong(8), c.getInt(9) == 1, c.getInt(10) == 1, c.getInt(11) == 1,
-                    c.str(12), if (c.isNull(13)) null else c.getInt(13)))
+                    c.str(12), if (c.isNull(13)) null else c.getInt(13), mode(c.getInt(14)), sourceKind(c.getString(15), !c.isNull(12)), c.str(16)))
             }
         }
     }
@@ -169,12 +183,48 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         val args = mutableListOf<String>()
         val w = where(filter, args)
         return readableDatabase.rawQuery(
-            """SELECT id, link FROM (SELECT i.id AS id, i.link AS link, (i.full IS NULL AND i.tried = 0) AS todo FROM items i
-               JOIN feeds f ON f.id = i.feed_id WHERE $w AND i.read = 0 AND i.hidden = 0 AND i.audio IS NULL
+            """SELECT id, link, mode FROM (SELECT i.id AS id, i.link AS link, f.mode AS mode, (i.full IS NULL AND i.tried = 0) AS todo FROM items i
+               JOIN feeds f ON f.id = i.feed_id WHERE $w AND i.read = 0 AND i.hidden = 0 AND i.audio IS NULL AND f.mode IN (0, 2)
                AND i.link LIKE 'http%' AND i.link NOT LIKE '%youtube.com/%' ORDER BY i.published DESC LIMIT $n) WHERE todo""",
             args.toTypedArray()
-        ).use { c -> buildList { while (c.moveToNext()) add(Pending(c.getLong(0), c.getString(1))) } }
+        ).use { c -> buildList { while (c.moveToNext()) add(Pending(c.getLong(0), c.getString(1), c.getInt(2) == OpenMode.PLAIN.ordinal)) } }
     }
+
+    // ---------- Link salvati da altre app ----------
+
+    /** Salva un link nella fonte nascosta "salvati"; restituisce l'articolo. */
+    fun saveLink(url: String, title: String?): Long {
+        val db = writableDatabase
+        val feed = db.rawQuery("SELECT id FROM feeds WHERE url = ?", arrayOf(SAVED_FEED)).use { if (it.moveToFirst()) it.getLong(0) else null }
+            ?: addFeed(SAVED_FEED, ctx.getString(R.string.saved_links), null, "", false)!!
+        db.rawQuery("SELECT id FROM items WHERE feed_id = ? AND guid = ?", arrayOf("$feed", url)).use { if (it.moveToFirst()) { setStarred(it.getLong(0), true); return it.getLong(0) } }
+        val now = System.currentTimeMillis()
+        return db.insert("items", null, ContentValues().apply {
+            put("feed_id", feed); put("guid", url); put("title", title?.trim()?.ifEmpty { null } ?: url); put("link", url)
+            put("summary", ""); put("html", ""); put("published", now); put("seen", now); put("starred", 1); put("checked", 1)
+        })
+    }
+
+    /** Completa un link salvato con titolo e immagine trovati nella pagina. */
+    fun describe(id: Long, title: String, image: String?, summary: String) = writableDatabase.execSQL(
+        """UPDATE items SET title = CASE WHEN ? <> '' THEN ? ELSE title END, image = COALESCE(image, ?), summary = ?
+           WHERE id = ? AND feed_id IN (SELECT id FROM feeds WHERE url = '$SAVED_FEED')""", arrayOf(title, title, image, summary, id))
+
+    // ---------- Rassegna e puntate scaricate ----------
+
+    /** Le notizie non lette dell'ultimo giorno, a turno tra le fonti. */
+    fun briefing(n: Int): List<Article> {
+        val since = System.currentTimeMillis() - 86_400_000L
+        val list = articlesWhere("i.read = 0 AND i.hidden = 0 AND i.audio IS NULL AND f.url <> '$SAVED_FEED' AND i.link NOT LIKE '%youtube.com/%' AND i.published > $since", emptyList())
+        return takeTurns(list, n) { it.feedId }
+    }
+
+    fun setFile(id: Long, path: String?) = writableDatabase.update("items", ContentValues().apply { put("file", path) }, "id = ?", arrayOf("$id"))
+    fun fileMap(): Map<Long, String> = readableDatabase.rawQuery("SELECT id, file FROM items WHERE file IS NOT NULL", null).use { c -> buildMap { while (c.moveToNext()) put(c.getLong(0), c.getString(1)) } }
+    fun files(): Set<String> = readableDatabase.rawQuery("SELECT file FROM items WHERE file IS NOT NULL", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** Pulizia all'avvio: link salvati a cui è stata tolta la stella. */
+    fun tidy() = writableDatabase.execSQL("DELETE FROM items WHERE starred = 0 AND feed_id IN (SELECT id FROM feeds WHERE url = '$SAVED_FEED') AND id NOT IN (SELECT item_id FROM notes)")
 
     fun setRead(id: Long, v: Boolean) = writableDatabase.execSQL("UPDATE items SET read = ? WHERE id = ?", arrayOf<Any>(if (v) 1 else 0, id))
     fun setStarred(id: Long, v: Boolean) = writableDatabase.execSQL("UPDATE items SET starred = ? WHERE id = ?", arrayOf<Any>(if (v) 1 else 0, id))
@@ -191,8 +241,8 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
             put("url", url); put("title", title.ifBlank { url }); put("site", site); put("folder", folder.trim()); put("reddit", if (reddit) 1 else 0)
         }, SQLiteDatabase.CONFLICT_IGNORE).takeIf { it > 0 }
 
-    fun editFeed(id: Long, title: String, folder: String, notify: Boolean) =
-        writableDatabase.execSQL("UPDATE feeds SET title = ?, folder = ?, notify = ? WHERE id = ?", arrayOf<Any>(title, folder.trim(), if (notify) 1 else 0, id))
+    fun editFeed(id: Long, title: String, folder: String, notify: Boolean, mode: OpenMode) =
+        writableDatabase.execSQL("UPDATE feeds SET title = ?, folder = ?, notify = ?, mode = ? WHERE id = ?", arrayOf<Any>(title, folder.trim(), if (notify) 1 else 0, mode.ordinal, id))
 
     // ---------- Regole ----------
 
@@ -232,7 +282,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
             if (again) db.execSQL("UPDATE items SET hidden = 0")
             val rows = db.rawQuery(
                 """SELECT i.id, i.feed_id, i.title, i.summary, i.link, i.published, f.title, f.folder, f.notify, i.checked = 0, f.url LIKE 'https://news.google.com/%'
-                   FROM items i JOIN feeds f ON f.id = i.feed_id WHERE i.hidden = 0 AND (i.checked = 0 OR i.published > ? OR ?) ORDER BY i.id""",
+                   FROM items i JOIN feeds f ON f.id = i.feed_id WHERE f.url <> '$SAVED_FEED' AND i.hidden = 0 AND (i.checked = 0 OR i.published > ? OR ?) ORDER BY i.id""",
                 arrayOf("${now - 3 * 86_400_000L}", if (again) "1" else "0")
             ).use { c ->
                 buildList {
@@ -246,11 +296,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
                 val process = r.fresh || again
                 var notify = r.feedNotify
                 if (process) {
-                    val hits = rules.filter { u ->
-                        (if (u.feedId != null) u.feedId == r.feedId else u.folder == null || u.folder == r.folder) &&
-                            matchesWords(u.words, if (u.inText) r.title + " . " + r.summary else r.title)
-                    }
-                    if (hits.any { it.action == RuleAction.HIDE }) { hide(r.id, 1); continue }
+                    val here = rules.filter { u -> if (u.feedId != null) u.feedId == r.feedId else u.folder == null || u.folder == r.folder }
+                    val hits = here.filter { u -> matchesWords(u.words, if (u.inText) r.title + " . " + r.summary else r.title) }
+                    // "Tieni solo": se per questa fonte ce n'è almeno una, deve corrisponderne almeno una.
+                    val dropped = here.any { it.action == RuleAction.KEEP } && hits.none { it.action == RuleAction.KEEP }
+                    if (dropped || hits.any { it.action == RuleAction.HIDE }) { hide(r.id, 1); continue }
                     if (r.fresh && hits.any { it.action == RuleAction.STAR }) setStarred(r.id, true)
                     if (hits.any { it.action == RuleAction.NOTIFY }) notify = true
                 }
@@ -337,7 +387,7 @@ class Response(val url: String, val body: ByteArray, val type: String?, val etag
 }
 
 object Http {
-    private const val UA = "AlbyRSS/0.1 (Android; +https://github.com/albyalex96/AlbyRSS)"
+    const val UA = "AlbyRSS/0.1 (Android; +https://github.com/albyalex96/AlbyRSS)"
     private const val MAX = 8 * 1024 * 1024
 
     fun get(start: String, etag: String? = null, modified: String? = null): Response {
@@ -405,7 +455,7 @@ object Sync {
             store.addFeed("https://www.reddit.com/r/$name/", "r/$name", null, folder, true) ?: throw AppError(R.string.err_already)
             return@withContext "r/$name"
         }
-        val url = youtubeFeed(input.trim()) ?: input.trim().let { if (it.contains("://")) it else "https://$it" }
+        val url = youtubeFeed(input.trim()) ?: socialFeed(input) ?: input.trim().let { if (it.contains("://")) it else "https://$it" }
         val (r, feed) = try { find(url) } catch (e: Exception) { if (isYouTube(url)) null else throw e }
             ?: throw if (isYouTube(url)) NeedsBrowser(url) else AppError(R.string.err_none_found)
         val id = store.addFeed(r.url, feed.title, feed.site, folder, false) ?: throw AppError(R.string.err_already)
@@ -467,6 +517,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         runBlocking {
             Sync.refresh(store, store.feeds())
             Notifier.alert(applicationContext, Sync.organize(store))
+            Widget.refresh(applicationContext)
             // Android concede 10 minuti in tutto.
             if (Prefetch.allowed(applicationContext)) withContext(Dispatchers.Main) { Prefetch.batch(applicationContext, 6 * 60_000L) }
         }

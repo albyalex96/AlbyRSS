@@ -300,6 +300,45 @@ private fun channelInPage(html: String, base: String): String? =
     if (!isYouTube(base)) null
     else (Regex("youtube\\.com/channel/(UC[\\w-]{22})\"").find(html))?.let { YT_FEED + it.groupValues[1] }
 
+// ---------- Social aperti e tipi di fonte ----------
+
+private const val HOST = "([a-z0-9-]+(?:\\.[a-z0-9-]+)+)"
+
+/** Indirizzo o nome di Lemmy, Mastodon o Bluesky → feed pubblico; null se non è uno di questi. */
+fun socialFeed(input: String): String? {
+    val t = input.trim().removeSuffix("/")
+    fun m(rx: String) = Regex("^$rx$", RegexOption.IGNORE_CASE).find(t)?.groupValues
+    // Lemmy: !comunità@server, oppure server/c/comunità
+    m("!([\\w.]+)@$HOST")?.let { return "https://${it[2].lowercase()}/feeds/c/${it[1]}.xml?sort=Active" }
+    m("https?://$HOST/c/([\\w.]+(?:@$HOST)?)")?.let { return "https://${it[1].lowercase()}/feeds/c/${it[2]}.xml?sort=Active" }
+    // Bluesky
+    m("(?:https?://)?bsky\\.app/profile/([\\w.:-]+)")?.let { return "https://bsky.app/profile/${it[1]}/rss" }
+    m("@([\\w-]+\\.bsky\\.social)")?.let { return "https://bsky.app/profile/${it[1]}/rss" }
+    // Mastodon: @nome@server
+    m("@([\\w.-]+)@$HOST")?.let { return "https://${it[2].lowercase()}/@${it[1]}.rss" }
+    return null
+}
+
+enum class SourceKind { NEWS, VIDEO, PODCAST, TOPIC, SOCIAL, SAVED }
+const val SAVED_FEED = "albyrss:saved"
+
+fun sourceKind(feedUrl: String, audio: Boolean): SourceKind = when {
+    feedUrl == SAVED_FEED -> SourceKind.SAVED
+    audio -> SourceKind.PODCAST
+    isYouTube(feedUrl) -> SourceKind.VIDEO
+    isGoogleNews(feedUrl) -> SourceKind.TOPIC
+    Regex("/feeds/c/|^https://bsky\\.app/profile/|/@[\\w.-]+\\.rss$").containsMatchIn(feedUrl) -> SourceKind.SOCIAL
+    else -> SourceKind.NEWS
+}
+
+/** Sceglie a turno tra le fonti, così un giornale molto attivo non copre gli altri. */
+fun <T> takeTurns(items: List<T>, limit: Int, source: (T) -> Any): List<T> {
+    val queues = items.groupBy(source).values.map { ArrayDeque(it) }
+    val out = mutableListOf<T>()
+    while (out.size < limit && queues.any { it.isNotEmpty() }) for (q in queues) if (out.size < limit) q.removeFirstOrNull()?.let(out::add)
+    return out
+}
+
 // ---------- Parole, doppioni, lingua, frasi ----------
 
 /** Minuscole, senza accenti, solo lettere e cifre separate da uno spazio. */

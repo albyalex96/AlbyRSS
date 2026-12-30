@@ -30,6 +30,19 @@ object Notifier {
         return PendingIntent.getActivity(ctx, (id ?: 0L).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
+    /** La rassegna all'ora scelta: elenco delle notizie e tasto per ascoltarle. */
+    fun briefing(ctx: Context, list: List<Article>) {
+        if (list.isEmpty() || !canNotify(ctx)) return
+        channels(ctx)
+        val style = Notification.InboxStyle()
+        list.take(7).forEach { style.addLine(it.title) }
+        val listen = PendingIntent.getForegroundService(ctx, 9, Intent(ctx, AudioService::class.java).setAction(AudioService.BRIEF), PendingIntent.FLAG_IMMUTABLE)
+        ctx.getSystemService(NotificationManager::class.java).notify("briefing", 2, Notification.Builder(ctx, ALERTS).setSmallIcon(R.drawable.ic_stat).setAutoCancel(true)
+            .setColor(ctx.getSharedPreferences("settings", 0).getInt("accent", DEFAULT_ACCENT))
+            .setContentTitle(ctx.getString(R.string.briefing_ready)).setContentText(list.first().title).setStyle(style).setContentIntent(openArticle(ctx, null))
+            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(ctx, R.drawable.ic_headphones), ctx.getString(R.string.listen), listen).build()).build())
+    }
+
     fun alert(ctx: Context, alerts: List<Alert>) {
         if (alerts.isEmpty() || !canNotify(ctx)) return
         channels(ctx)

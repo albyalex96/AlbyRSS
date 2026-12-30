@@ -16,6 +16,7 @@ import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebExtensionController
 
@@ -60,7 +61,10 @@ object Gecko {
             ) = allow(extension, permissions, origins, dataCollectionPermissions)
         })
         rt.webExtensionController.ensureBuiltIn("resource://android/assets/reader/", READER_ID).accept(
-            { ext -> reader = ext; onReader.forEach { it(ext) }; onReader.clear() },
+            { ext ->
+                fun ready(e: WebExtension?) { reader = e; onReader.forEach { it(e) }; onReader.clear() }
+                if (ext == null) ready(null) else rt.webExtensionController.setAllowedInPrivateBrowsing(ext, true).accept({ ready(it ?: ext) }, { ready(ext) })
+            },
             { onReader.forEach { it(null) }; onReader.clear(); readerFailed = true },
         )
         reload()
@@ -162,7 +166,7 @@ data class Extracted(val title: String, val byline: String, val html: String, va
  * Una scheda del browser interno. Con [onArticle] fa anche da "lettore": quando la
  * pagina è pronta ed elaborata dalle estensioni, ne consegna il testo (null = niente da estrarre).
  */
-class Tab(private val ctx: Context, private val interactive: Boolean = true, private val onArticle: ((Extracted?) -> Unit)? = null) {
+class Tab(private val ctx: Context, private val interactive: Boolean = true, plain: Boolean = false, private val onArticle: ((Extracted?) -> Unit)? = null) {
     private val rt = Gecko.runtime(ctx)
     var url by mutableStateOf(""); private set
     var title by mutableStateOf(""); private set
@@ -176,7 +180,8 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
     var consent by mutableStateOf(false); private set
     private var closed = false
 
-    val session = GeckoSession().also { s ->
+    // Scheda privata = nessuna estensione dell'utente (solo il nostro lettore vi è ammesso).
+    val session = GeckoSession(GeckoSessionSettings.Builder().usePrivateMode(plain).build()).also { s ->
         s.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(session: GeckoSession, title: String?) { this@Tab.title = title.orEmpty() }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { fullscreen = fullScreen }

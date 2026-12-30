@@ -51,7 +51,7 @@ object Prefetch {
         val result = CompletableDeferred<Extracted?>()
         var tab: Tab? = null
         try {
-            val t = Tab(ctx, interactive = false) { result.complete(it) }
+            val t = Tab(ctx, interactive = false, plain = a.plain) { result.complete(it) }
             tab = t
             t.load(a.link)
             val got = withTimeoutOrNull(25_000) {
@@ -62,6 +62,8 @@ object Prefetch {
                 val blocks = got?.let { htmlToBlocks(it.html, a.link) }.orEmpty()
                 if (got != null && !cookieWall(blocks) && goodEnough(blocks, store.bodies(a.id).first)) {
                     store.saveFull(a.id, got.html)
+                    val images = blocks.filterIsInstance<Block.Image>()
+                    store.describe(a.id, got.title, images.firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
                     if (isGoogleNews(a.link) && got.url.startsWith("http")) store.setLink(a.id, got.url)
                     blocks.filterIsInstance<Block.Image>().take(6).forEach {
                         ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(it.url).memoryCachePolicy(CachePolicy.DISABLED).build())

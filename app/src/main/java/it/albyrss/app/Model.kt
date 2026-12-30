@@ -56,7 +56,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Articolo aperto nella schermata di lettura. */
     var readingIndex: Int? = null
     var visible = false
-        set(v) { field = v; if (v) prepare() else preparing?.cancel() }
+        set(v) { field = v; if (v) prepare() else { away = true; preparing?.cancel() } }
+
+    private var away = false
+    /** Al rientro nell'app possono esserci link salvati o articoli arrivati nel frattempo. */
+    fun returned() { if (away && stack.none { it is Screen.Reader }) load(); away = false }
 
     private var loading: Job? = null
     private var preparing: Job? = null
@@ -65,6 +69,35 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         load()
         refresh()
         Sync.schedule(app, syncMinutes)
+        Briefing.schedule(app)
+        viewModelScope.launch(Dispatchers.IO) { store.tidy(); Downloads.tidy(app) }
+    }
+
+    var briefing by mutableStateOf(Briefing.enabled(app)); private set
+    var briefingAt by mutableIntStateOf(Briefing.at(app)); private set
+    fun changeBriefing(on: Boolean, at: Int = briefingAt) {
+        briefing = on; briefingAt = at
+        prefs.edit().putBoolean("briefing", on).putInt("briefingAt", at).apply()
+        Briefing.schedule(getApplication())
+    }
+
+    fun tryBriefing() {
+        androidx.work.WorkManager.getInstance(getApplication()).enqueueUniqueWork("briefing", androidx.work.ExistingWorkPolicy.REPLACE, androidx.work.OneTimeWorkRequest.Builder(BriefingWorker::class.java).build())
+        message = str(R.string.briefing_soon)
+    }
+
+    /** Aggiorna quali puntate sono sul telefono, senza ricaricare l'elenco. */
+    fun refreshFiles() = viewModelScope.launch {
+        val files = withContext(Dispatchers.IO) { store.fileMap() }
+        for (i in articles.indices) if (articles[i].audio != null && articles[i].file != files[articles[i].id]) articles[i] = articles[i].copy(file = files[articles[i].id])
+    }
+
+    private fun applyPrefs() {
+        unreadOnly = prefs.getBoolean("unreadOnly", true); style = ListStyle.entries.getOrElse(prefs.getInt("style", 0)) { ListStyle.MAGAZINE }
+        theme = prefs.getInt("theme", 0); accent = prefs.getInt("accent", DEFAULT_ACCENT); useExtensions = prefs.getBoolean("useExtensions", true)
+        serif = prefs.getBoolean("serif", false); textSize = prefs.getInt("textSize", 18).coerceIn(14, 26); hideDuplicates = prefs.getBoolean("hideDuplicates", true)
+        prefetch = PrefetchMode.entries.getOrElse(prefs.getInt("prefetch", 1)) { PrefetchMode.WIFI }; prefetchCount = prefs.getInt("prefetchCount", 20)
+        changeSync(prefs.getInt("syncMinutes", 180)); changeBriefing(prefs.getBoolean("briefing", false), prefs.getInt("briefingAt", 450))
     }
 
     fun str(id: Int, vararg a: Any): String = getApplication<Application>().getString(id, *a)
@@ -114,7 +147,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun reloadFeeds() { feeds = withContext(Dispatchers.IO) { store.feeds() } }
 
-    fun changeAccent(v: Int) { accent = v; prefs.edit().putInt("accent", v).apply() }
+    fun changeAccent(v: Int) { accent = v; prefs.edit().putInt("accent", v).apply(); repaintWidget() }
+    private var repaint: Job? = null
+    private fun repaintWidget() { repaint?.cancel(); repaint = viewModelScope.launch { kotlinx.coroutines.delay(600); Widget.refresh(getApplication()) } }
     fun go(to: Int) {
         tab = to
         if (to != Tabs.SOURCES) select(when (to) { Tabs.LISTEN -> Filter.Audio; Tabs.SAVED -> Filter.Starred; else -> Filter.All })
@@ -133,7 +168,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun search(q: String) { query = q; load() }
     fun toggleUnreadOnly() { unreadOnly = !unreadOnly; prefs.edit().putBoolean("unreadOnly", unreadOnly).apply(); load() }
     fun changeStyle(s: ListStyle) { style = s; prefs.edit().putInt("style", s.ordinal).apply() }
-    fun changeTheme(v: Int) { theme = v; prefs.edit().putInt("theme", v).apply() }
+    fun changeTheme(v: Int) { theme = v; prefs.edit().putInt("theme", v).apply(); repaintWidget() }
     fun changeSerif(v: Boolean) { serif = v; prefs.edit().putBoolean("serif", v).apply() }
     fun changeTextSize(v: Int) { textSize = v; prefs.edit().putInt("textSize", v).apply() }
     fun changeUseExtensions(v: Boolean) { useExtensions = v; prefs.edit().putBoolean("useExtensions", v).apply(); prepare() }
@@ -178,7 +213,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun track(a: Article) = Track(a.id, a.title, a.feedTitle, a.audio)
+    private fun track(a: Article) = Track(a.id, a.title, a.feedTitle, a.audio, a.image)
     /** Ascolta l'articolo o la puntata, poi continua con i non letti dello stesso tipo. */
     fun listen(index: Int) {
         val first = articles.getOrNull(index) ?: return
@@ -214,13 +249,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             } finally { refreshing = false }
             // Mentre si legge un articolo la lista non deve cambiare sotto.
             if (stack.none { it is Screen.Reader }) load() else reloadFeeds()
+            Widget.refresh(getApplication())
         }
     }
 
     private fun change(id: Long, f: (Article) -> Article, save: () -> Unit) {
         val i = articles.indexOfFirst { it.id == id }
         if (i >= 0) articles[i] = f(articles[i])
-        viewModelScope.launch { withContext(Dispatchers.IO) { save() }; reloadFeeds() }
+        viewModelScope.launch { withContext(Dispatchers.IO) { save() }; reloadFeeds(); Widget.refresh(getApplication()) }
     }
 
     fun setRead(id: Long, v: Boolean) = change(id, { it.copy(read = v) }) { store.setRead(id, v) }
@@ -228,19 +264,45 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun markAllRead() {
         val f = filter
-        viewModelScope.launch { withContext(Dispatchers.IO) { store.markAllRead(f) }; message = str(R.string.marked_all); load() }
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.markAllRead(f) }; message = str(R.string.marked_all); load(); Widget.refresh(getApplication()) }
     }
 
     /** [done] riceve il testo dell'errore, oppure null se è andata bene. */
     fun add(input: String, folder: String, done: (String?) -> Unit) = following(done) { Sync.add(store, input, folder) }
 
-    fun edit(id: Long, title: String, folder: String, notify: Boolean) =
-        viewModelScope.launch { withContext(Dispatchers.IO) { store.editFeed(id, title, folder, notify) }; load() }
+    fun edit(id: Long, title: String, folder: String, notify: Boolean, mode: OpenMode) =
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.editFeed(id, title, folder, notify, mode) }; load() }
 
     fun unfollow(id: Long) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.deleteFeed(id) }
             select(Filter.All)
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        viewModelScope.launch {
+            message = try {
+                withContext(Dispatchers.IO) {
+                    val text = Backup.write(getApplication())
+                    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
+                }
+                str(R.string.backup_done)
+            } catch (_: Exception) { str(R.string.export_failed) }
+        }
+    }
+
+    /** Riconosce da sé una copia completa o una lista OPML. */
+    fun restore(uri: Uri) {
+        viewModelScope.launch {
+            val text = try { withContext(Dispatchers.IO) { getApplication<Application>().contentResolver.openInputStream(uri)!!.use { decodeBody(it.readBytes(), null) } } } catch (_: Exception) { "" }
+            if (!text.trimStart().startsWith("{")) { importOpml(uri); return@launch }
+            try {
+                val missing = withContext(Dispatchers.IO) { Backup.read(getApplication(), text) }
+                applyPrefs()
+                message = if (missing.isEmpty()) str(R.string.restore_done) else str(R.string.restore_extensions, missing.joinToString(", "))
+                load(); refresh()
+            } catch (_: Exception) { message = str(R.string.restore_failed) }
         }
     }
 

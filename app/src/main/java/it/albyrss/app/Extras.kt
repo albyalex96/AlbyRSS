@@ -26,6 +26,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -69,41 +73,6 @@ fun rememberNotificationRequest(m: AppModel): () -> Unit {
     return { if (Build.VERSION.SDK_INT >= 33 && !Notifier.canNotify(ctx)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
 }
 
-// ---------- Ascolto ----------
-
-@Composable
-fun MiniPlayer(m: AppModel, nav: Boolean = true) {
-    val t = Audio.track ?: return
-    val ctx = LocalContext.current
-    val podcast = t.audio != null
-    var drag by remember(t.id) { mutableStateOf<Float?>(null) }
-    val p = LocalPalette.current
-    Surface(color = p.deep, contentColor = androidx.compose.ui.graphics.Color.White) {
-        Column(if (nav) Modifier.navigationBarsPadding() else Modifier) {
-            if (!podcast) LinearProgressIndicator({ if (Audio.duration > 0) Audio.position.toFloat() / Audio.duration else 0f }, Modifier.fillMaxWidth(), color = p.accent, trackColor = p.deep, drawStopIndicator = {})
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).clickable { m.openArticle(t.id) }.padding(vertical = 8.dp)) {
-                    Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    val sub = Audio.error?.let { stringResource(it) } ?: if (podcast && Audio.duration > 0) "${clock(Audio.position / 1000)} / ${clock(Audio.duration / 1000)}" else t.source
-                    Text(sub, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                }
-                TextButton(onClick = { m.changeSpeed() }) { Text(Audio.speed.toString().removeSuffix(".0") + "×", color = androidx.compose.ui.graphics.Color.White) }
-                IconButton(onClick = { Audio.send(ctx, AudioService.TOGGLE) }) {
-                    Icon(if (Audio.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(if (Audio.playing) R.string.pause else R.string.play))
-                }
-                if (Audio.hasNext) IconButton(onClick = { Audio.send(ctx, AudioService.NEXT) }) { Icon(Icons.Outlined.SkipNext, stringResource(R.string.next)) }
-                IconButton(onClick = { Audio.send(ctx, AudioService.STOP) }) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
-            }
-            if (podcast && Audio.duration > 0) Slider(
-                drag ?: Audio.position.toFloat(), { drag = it }, Modifier.padding(horizontal = 16.dp),
-                valueRange = 0f..Audio.duration.toFloat(),
-                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f)),
-                onValueChangeFinished = { drag?.let { Audio.send(ctx, AudioService.SEEK, it.toInt()) }; drag = null },
-            )
-        }
-    }
-}
-
 // ---------- Filtri e avvisi ----------
 
 @Composable
@@ -113,7 +82,8 @@ private fun scopeName(m: AppModel, r: Rule) = when {
     else -> stringResource(R.string.rule_everywhere)
 }
 
-private fun label(a: RuleAction) = when (a) { RuleAction.HIDE -> R.string.rule_hide; RuleAction.NOTIFY -> R.string.rule_notify; RuleAction.STAR -> R.string.rule_star }
+private fun label(a: RuleAction) = when (a) { RuleAction.HIDE -> R.string.rule_hide; RuleAction.NOTIFY -> R.string.rule_notify; RuleAction.STAR -> R.string.rule_star; RuleAction.KEEP -> R.string.rule_keep }
+private fun icon(a: RuleAction) = when (a) { RuleAction.HIDE -> Icons.Outlined.VisibilityOff; RuleAction.NOTIFY -> Icons.Outlined.NotificationsActive; RuleAction.STAR -> Icons.Outlined.Star; RuleAction.KEEP -> Icons.Outlined.FilterAlt }
 
 @Composable
 fun RulesScreen(m: AppModel) = Page(m, R.string.rules) { pad ->
@@ -128,9 +98,12 @@ fun RulesScreen(m: AppModel) = Page(m, R.string.rules) { pad ->
             HorizontalDivider()
         }
         items(m.rules, key = { it.id }) { r ->
-            Column(Modifier.fillMaxWidth().clickable { editing = r }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { editing = r }.padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+              Icon(icon(r.action), null, tint = MaterialTheme.colorScheme.primary)
+              Column {
                 Text(r.words, fontWeight = FontWeight.Medium)
                 Text(stringResource(label(r.action)) + " · " + scopeName(m, r), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
             }
             HorizontalDivider()
         }
@@ -158,9 +131,10 @@ private fun RuleDialog(m: AppModel, r: Rule, done: () -> Unit) {
                 }
                 Text(stringResource(R.string.rule_do), style = MaterialTheme.typography.titleSmall)
                 for (a in RuleAction.entries) Row(Modifier.fillMaxWidth().clickable { d = d.copy(action = a); if (a == RuleAction.NOTIFY) ask() }.heightIn(min = 44.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                    RadioButton(d.action == a, null); Text(stringResource(label(a)))
+                    RadioButton(d.action == a, null); Icon(icon(a), null); Text(stringResource(label(a)))
                 }
                 if (d.action == RuleAction.NOTIFY) Text(stringResource(R.string.notify_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (d.action == RuleAction.KEEP) Text(stringResource(R.string.rule_keep_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.rule_where), style = MaterialTheme.typography.titleSmall)
                 Box {
                     OutlinedButton(onClick = { where = true }) { Text(scopeName(m, d), maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -172,7 +146,7 @@ private fun RuleDialog(m: AppModel, r: Rule, done: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(enabled = d.words.any(Char::isLetterOrDigit), onClick = { m.saveRule(d.copy(words = d.words.trim())); done() }) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(enabled = d.words.any(Char::isLetterOrDigit) && (d.action != RuleAction.KEEP || d.feedId != null || d.folder != null), onClick = { m.saveRule(d.copy(words = d.words.trim())); done() }) { Text(stringResource(R.string.save)) } },
         dismissButton = {
             if (r.id != 0L) TextButton(onClick = { m.deleteRule(r.id); done() }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
             else TextButton(onClick = done) { Text(stringResource(R.string.cancel)) }
