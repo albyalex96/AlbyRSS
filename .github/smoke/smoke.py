@@ -101,7 +101,7 @@ def styles():
     for s_ in ("Cards", "Compact", "Mosaic"): tap("More options"); tap(s_); time.sleep(2); shot("stile-" + s_)
 for n_, f_ in [("selettore", color), ("oggi", today), ("schede", tabs), ("impostazioni", settings), ("parole", words), ("reddit", reddit), ("stili", styles)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
-sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); time.sleep(3); shot("italiano"); tap("Fonti"); tap("Impostazioni"); time.sleep(3); shot("italiano-impostazioni")
+sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); time.sleep(4); shot("italiano"); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni"); time.sleep(3); shot("italiano-impostazioni")
 log = adb("logcat", "-d").decode("utf8", "replace")
 print("== CRASH:", "\n".join(re.findall(r".*(?: E AndroidRuntime|ANR in).*", log)[:60]))
 print("== GECKO:", "\n".join([l for l in log.splitlines() if "reader@" in l or "WebExtension" in l][:20]))

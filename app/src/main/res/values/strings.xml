@@ -202,6 +202,7 @@
     <string name="manage">Manage and add</string>
     <string name="backup">Backup</string>
     <string name="backup_sub">Import, export</string>
+    <string name="cookie_wall">This website asks for your cookie choice before showing the article. Open the web page once and answer, then choose “Read again with extensions” from the menu.</string>
     <string name="ext_added">Extension installed</string>
     <plurals name="unread">
         <item quantity="one">%d article to read</item>

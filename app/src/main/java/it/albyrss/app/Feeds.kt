@@ -333,6 +333,15 @@ private val COMMON = mapOf(
     "de" to "der die das und ist nicht mit ein eine den von zu auf im dem fur sich auch",
 ).mapValues { it.value.split(' ').toSet() }
 
+private val WALL = Regex("cookie|profilazione|tracciamento|consentless|tracking", RegexOption.IGNORE_CASE)
+private val WALL_ASK = Regex("accett|abbon|consens|accept|subscri|reject|rifiut", RegexOption.IGNORE_CASE)
+
+/** Il sito ha mostrato la richiesta sui cookie al posto dell'articolo. */
+fun cookieWall(blocks: List<Block>): Boolean {
+    val start = blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(700)
+    return WALL.findAll(start).count() >= 2 && WALL_ASK.findAll(start).count() >= 2
+}
+
 fun guessLanguage(text: String): String? {
     val words = normalize(text.take(4000)).split(' ')
     val best = COMMON.mapValues { (_, set) -> words.count { it in set } }.maxBy { it.value }

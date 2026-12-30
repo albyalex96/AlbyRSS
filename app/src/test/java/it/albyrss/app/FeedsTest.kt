@@ -130,5 +130,11 @@ Riga 2</media:description></media:group></entry></feed>""", "https://www.youtube
         assertEquals("Musetti in finale", i.title); assertEquals("Il Messaggero", i.author); assertEquals("", i.html); assertEquals("abc", i.guid)
     }
 
+    @Test fun muroDeiCookie() {
+        fun p(s: String) = listOf(Block.Text(s, TextKind.P))
+        assertTrue(cookieWall(p("Sei già abbonato ad ANSA.it? Se hai scelto di non accettare i cookie di profilazione e tracciamento, puoi aderire all’abbonamento Consentless.")))
+        assertFalse(cookieWall(p("Il Garante ha multato un sito per i cookie. La società ha detto che farà ricorso contro la decisione.")))
+    }
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }

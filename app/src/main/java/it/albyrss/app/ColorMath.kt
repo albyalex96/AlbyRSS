@@ -71,7 +71,8 @@ class Shades(accent: Int, val dark: Boolean) {
     private val seed = hslOf(accent)
     private val h = seed.first
     private val k = min(1f, seed.second / 0.4f)      // un grigio resta un tema grigio
-    private val base = h + 241
+    // Fondo e testi: viola tenue con i colori caldi e i verdi, la stessa tinta scelta con azzurri, blu e viola.
+    private val base = if (h in 175f..325f) h else 253f
     val background = if (dark) hsl(base, 0.30f * k, 0.075f) else hsl(base, 0.45f * k, 0.965f)
     val card = if (dark) hsl(base, 0.22f * k, 0.14f) else 0xFFFFFFFF.toInt()
     val raised = if (dark) hsl(base, 0.20f * k, 0.20f) else hsl(base, 0.35f * k, 0.92f)

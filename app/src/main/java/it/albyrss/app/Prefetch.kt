@@ -60,7 +60,7 @@ object Prefetch {
             }
             withContext(Dispatchers.IO) {
                 val blocks = got?.let { htmlToBlocks(it.html, a.link) }.orEmpty()
-                if (got != null && goodEnough(blocks, store.bodies(a.id).first)) {
+                if (got != null && !cookieWall(blocks) && goodEnough(blocks, store.bodies(a.id).first)) {
                     store.saveFull(a.id, got.html)
                     if (isGoogleNews(a.link) && got.url.startsWith("http")) store.setLink(a.id, got.url)
                     blocks.filterIsInstance<Block.Image>().take(6).forEach {

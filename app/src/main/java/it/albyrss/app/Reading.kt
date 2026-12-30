@@ -124,7 +124,8 @@ fun share(ctx: Context, title: String, url: String) {
     ctx.startActivity(Intent.createChooser(i, null))
 }
 
-private class Content(val blocks: List<Block>, val byline: String, val fallback: Boolean)
+/** [warning]: perché si vede il testo del feed e non quello della pagina. */
+private class Content(val blocks: List<Block>, val byline: String, val warning: Int?)
 
 @Composable
 fun ReaderScreen(m: AppModel, start: Int) {
@@ -165,8 +166,9 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
         // Se è già in preparazione, si aspetta quella invece di ricominciare.
         while (attempt == 0 && a.id in Prefetch.active) delay(100)
         val (feedHtml, saved) = withContext(Dispatchers.IO) { m.store.bodies(a.id) }
-        if (saved != null && attempt == 0) {
-            content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", false) }
+        var wall = false
+        if (saved != null && attempt == 0 && !withContext(Dispatchers.Default) { cookieWall(htmlToBlocks(saved, a.link)) }) {
+            content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", null) }
             return@LaunchedEffect
         }
         if (hasLink && !video && a.audio == null && (m.useExtensions || attempt > 0)) {
@@ -181,8 +183,9 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
             val got = arrived?.getOrNull()
             if (got != null) {
                 val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
-                if (goodEnough(blocks, feedHtml)) {
-                    content = Content(blocks, got.byline, false)
+                wall = cookieWall(blocks)
+                if (!wall && goodEnough(blocks, feedHtml)) {
+                    content = Content(blocks, got.byline, null)
                     withContext(Dispatchers.IO) {
                         m.store.saveFull(a.id, got.html)
                         if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
@@ -192,7 +195,7 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
                 }
             }
         }
-        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", hasLink && !video && a.audio == null && m.useExtensions) }
+        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", if (wall) R.string.cookie_wall else if (hasLink && !video && a.audio == null && m.useExtensions) R.string.fallback else null) }
     }
 
     val showWeb = { if (tab == null) newTab(); web = true }
@@ -361,8 +364,8 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Header(m, a, c.byline)
-                    if (c.fallback) Text(
-                        stringResource(R.string.fallback),
+                    if (c.warning != null) Text(
+                        stringResource(c.warning),
                         Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
