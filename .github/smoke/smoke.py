@@ -112,13 +112,29 @@ def copia():
     print("== SVUOTO:", sh(f"pm clear {PKG}").strip()); home(); time.sleep(3); shot("vuota"); tap("Sources"); tap("Settings"); time.sleep(3); swipe(); tap("Backup"); tap("Restore from a file"); time.sleep(4)
     if not has("albyrss-backup.json"): tap("Show roots", wait=5); tap("Downloads", wait=5)
     shot("scegli-file"); tap("albyrss-backup.json"); time.sleep(8); shot("ripristinata"); home(); time.sleep(4); shot("dopo-ripristino"); tap("Sources"); time.sleep(2); shot("fonti-ripristinate"); tap("Saved"); time.sleep(2); shot("salvati-ripristinati")
+def ver(): return re.findall(r"versionName=(\S+)", sh(f"dumpsys package {PKG}"))[:1]
+def reddit():
+    home(); share("https://www.reddit.com/r/italy/"); tap("Follow", wait=8); time.sleep(4); home(); tap("Sources"); time.sleep(2); swipe(); shot("reddit-fonti-prima"); tap("r/italy"); time.sleep(25); shot("reddit-pagina"); home(); tap("Sources"); time.sleep(3); swipe(); time.sleep(2); shot("reddit-fonti-dopo")
+def aggiorna():
+    home(); print("== VERSIONE prima:", ver(), flush=True); time.sleep(4); shot("oggi-aggiornamento"); tap("Sources"); tap("Settings"); time.sleep(3); shot("impostazioni-versione"); swipe(); tap("App version"); time.sleep(6); shot("aggiornamento")
+    b = [d for d in nodes() if d["text"].startswith("Update (")]
+    if not b: tap("Check for updates"); time.sleep(5); shot("nessun-aggiornamento"); return
+    tap_node(b[0]); time.sleep(4); shot("permesso"); sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); time.sleep(1); home(); time.sleep(3); shot("ripresa")
+    b = [d for d in nodes() if d["text"].startswith("Update (")]; tap_node(b[0]); time.sleep(3); shot("scarica-aggiornamento")
+    for _ in range(40):
+        time.sleep(4)
+        if any(d["text"] in ("Update", "Install") and "packageinstaller" in d["package"] for d in nodes()): shot("conferma-android"); tap("Update", wait=3) or tap("Install", wait=3)
+        if ver() != V0: break
+    time.sleep(12); print("== VERSIONE dopo:", ver(), flush=True); sh("cmd statusbar expand-notifications"); time.sleep(3); shot("avviso-aggiornata"); tap("Tap to open AlbyRSS again", wait=5); sh("cmd statusbar collapse"); time.sleep(5); shot("novita"); tap("Start reading"); tap("Sources"); time.sleep(2); shot("fonti-dopo-aggiornamento")
+def firma(): print("== CAMBIO CHIAVE:", adb("install", "-r", "ruotata.apk").decode().split(), flush=True); home(); tap("Sources"); time.sleep(2); shot("dopo-cambio-chiave")
+V0 = ver()
 def avvii():
     adb("logcat", "-c"); bad = 0
     for k in range(15):
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

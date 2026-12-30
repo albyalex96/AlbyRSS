@@ -1,7 +1,7 @@
 name: Prova su emulatore
 on:
   workflow_run: { workflows: [APK], types: [completed] }
-  workflow_dispatch: { inputs: { steps: { description: Solo queste prove, required: false } } }
+  workflow_dispatch: { inputs: { steps: { description: Solo queste prove, required: false }, tag: { description: Versione da provare, required: false } } }
 permissions: { contents: read }
 jobs:
   smoke:
@@ -15,8 +15,17 @@ jobs:
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - run: gh release download "$(gh release list -L 1 --json tagName -q '.[0].tagName')" -p '*x86_64.apk' -O app.apk
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: gh release download "${TAG:-$(gh release list -L 1 --json tagName -q '.[0].tagName')}" -p '*x86_64.apk' -O app.apk
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+      # Prova del cambio di chiave con una chiave usa e getta: resta solo su questa macchina.
+      - uses: actions/cache/restore@v4
+        with: { path: ~/.android/debug.keystore, key: debug-keystore-v1 }
+      - run: |
+          cd "$RUNNER_TEMP"; keytool -genkeypair -alias t -keyalg EC -groupname secp256r1 -sigalg SHA256withECDSA -dname CN=prova -storetype PKCS12 -keystore t.p12 -storepass albyrss
+          keytool -exportcert -rfc -alias t -keystore t.p12 -storepass albyrss -file t.pem
+          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); java -cp "$B/lib/apksigner.jar" "$GITHUB_WORKSPACE/.github/Lineage.java" ~/.android/debug.keystore t.pem l.bin
+          cp "$GITHUB_WORKSPACE/app.apk" "$GITHUB_WORKSPACE/ruotata.apk"; LINEAGE=l.bin bash "$GITHUB_WORKSPACE/.github/sign.sh" t.p12 "$GITHUB_WORKSPACE/ruotata.apk"
+          "$B/apksigner" lineage --in "$GITHUB_WORKSPACE/signing/lineage.bin" --print-certs | grep -E 'SHA-256|DN'
       - run: gh release download build-14 -p '*x86_64.apk' -O old.apk
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: reactivecircus/android-emulator-runner@v2

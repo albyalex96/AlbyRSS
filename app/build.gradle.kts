@@ -37,7 +37,7 @@ android {
         }
     }
     // Motore compresso: APK da scaricare molto più piccolo.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging { jniLibs { useLegacyPackaging = true }; dex { useLegacyPackaging = true } }
     lint { checkReleaseBuilds = false }
 }
 
