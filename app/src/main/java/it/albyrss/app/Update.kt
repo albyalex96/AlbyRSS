@@ -45,7 +45,8 @@ class Release(val version: String, val notes: String, val url: String, val size:
  * dell'app installata: un APK di altri, anche se scaricato da qui, verrebbe rifiutato.
  */
 object Updater {
-    private const val LATEST = "https://api.github.com/repos/albyalex96/AlbyRSS/releases/latest"
+    // Un file allegato a ogni release, non l'API: quella ha un limite per rete, facile da superare col cellulare.
+    private const val LATEST = "https://github.com/albyalex96/AlbyRSS/releases/latest/download/update.json"
     enum class Step { IDLE, CHECKING, DOWNLOADING, INSTALLING }
 
     var release by mutableStateOf<Release?>(null)

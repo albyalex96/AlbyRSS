@@ -56,4 +56,12 @@ jobs:
             cp app/build/outputs/apk/release/app-$abi-release.apk out/AlbyRSS-$abi.apk
           done
           { echo "Telefoni recenti: **AlbyRSS-arm64-v8a.apk** · Recent phones: **AlbyRSS-arm64-v8a.apk**"; echo; cat app/src/main/assets/notes.md; } > notes.md
-          gh release create $PRE "v$APP_VERSION" out/*.apk --target "${{ github.sha }}" --title "AlbyRSS $APP_VERSION" --notes-file notes.md
+          python3 - <<'PY'
+          import hashlib, json, os
+          v = os.environ["APP_VERSION"]
+          base = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/v{v}/"
+          files = [dict(name=f, size=os.path.getsize("out/" + f), browser_download_url=base + f,
+                        digest="sha256:" + hashlib.sha256(open("out/" + f, "rb").read()).hexdigest()) for f in sorted(os.listdir("out"))]
+          json.dump(dict(tag_name="v" + v, body=open("app/src/main/assets/notes.md").read(), assets=files), open("update.json", "w"), ensure_ascii=False)
+          PY
+          gh release create $PRE "v$APP_VERSION" out/*.apk update.json --target "${{ github.sha }}" --title "AlbyRSS $APP_VERSION" --notes-file notes.md

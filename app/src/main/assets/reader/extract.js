@@ -1,22 +1,36 @@
 "use strict";
 // Dalla pagina di Reddit aperta dall'utente: se l'accesso è fatto e le icone delle comunità che si vedono.
 function redditState(doc) {
+  // Reddit costruisce la pagina a pezzi chiusi (shadow DOM): si guarda anche lì dentro.
+  const roots = [doc];
+  for (let i = 0; i < roots.length && roots.length < 3000; i++)
+    for (const el of roots[i].querySelectorAll("*")) {
+      const r = el.localName.includes("-") && (el.openOrClosedShadowRoot || el.shadowRoot);
+      if (r) roots.push(r);
+    }
+  const all = (q) => roots.flatMap((r) => [...r.querySelectorAll(q)]);
+  const path = doc.location ? doc.location.pathname : "";
   const app = doc.querySelector("shreddit-app");
   const flag = app && app.getAttribute("user-logged-in");
   let logged = null; // null = non si capisce, resta quello che si sapeva
-  if (flag === "true" || doc.querySelector("#expand-user-drawer-button, body.loggedin")) logged = true;
-  else if (flag === "false" || doc.querySelector("#login-button, .login-required")) logged = false;
+  if (!/^\/(login|register|account)/.test(path)) {
+    if (flag === "true" || flag === "" || all('#expand-user-drawer-button, body.loggedin, a[href*="/logout"], form.logout').length) logged = true;
+    else if (flag === "false" || all('#login-button, a[href*="/login"], .login-required').length) logged = false;
+    else if (all("shreddit-post, .thing.link").length) logged = true; // contenuti veri e nessun invito ad accedere
+  }
   const icons = {};
   const put = (name, img) => {
     const src = img && (img.currentSrc || img.src || img.getAttribute("src"));
     if (!name || !src || icons[name.toLowerCase()]) return;
     try { if (/\.(redditmedia|redditstatic|redd)\.(com|it)$/.test(new URL(src).hostname)) icons[name.toLowerCase()] = src; } catch (_) {}
   };
-  const here = (/^\/r\/(\w+)/.exec(doc.location ? doc.location.pathname : "") || [])[1];
-  put(here, doc.querySelector("shreddit-subreddit-header img[src*='communityIcon'], img.shreddit-subreddit-icon__icon"));
-  for (const a of doc.querySelectorAll('a[href*="/r/"]')) {
+  const header = doc.querySelector("shreddit-subreddit-header");
+  const inside = header && (header.openOrClosedShadowRoot || header.shadowRoot);
+  const mark = "img[src*='communityIcon'], img.shreddit-subreddit-icon__icon";
+  put((/^\/r\/(\w+)/.exec(path) || [])[1], (header && header.querySelector(mark)) || (inside && inside.querySelector(mark)));
+  for (const a of all('a[href*="/r/"]')) {
     const m = /\/r\/(\w+)\/?$/.exec(a.getAttribute("href"));
-    if (m) put(m[1], a.querySelector("img[src*='communityIcon'], img[src*='styles.redditmedia'], img.shreddit-subreddit-icon__icon"));
+    if (m) put(m[1], a.querySelector(mark + ", img[src*='styles.redditmedia']"));
   }
   return { type: "reddit", logged, icons };
 }
