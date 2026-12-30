@@ -156,7 +156,7 @@ object Gecko {
     }
 }
 
-data class Extracted(val title: String, val byline: String, val html: String)
+data class Extracted(val title: String, val byline: String, val html: String, val url: String)
 
 /**
  * Una scheda del browser interno. Con [onArticle] fa anche da "lettore": quando la
@@ -172,6 +172,8 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
     var crashed by mutableStateOf(false); private set
     /** Feed dichiarati dalla pagina aperta nel browser. */
     var feeds by mutableStateOf<List<String>>(emptyList()); private set
+    /** Google aspetta la scelta sui cookie prima di passare all'articolo. */
+    var consent by mutableStateOf(false); private set
     private var closed = false
 
     val session = GeckoSession().also { s ->
@@ -214,14 +216,19 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
                     if (!sender.isTopLevel || closed) return null
                     when (m.optString("type")) {
                         // Nel browser normale basta sapere quali feed offre la pagina.
-                        "hello" -> if (onArticle == null) {
+                        "hello" -> if (onArticle != null) {
+                            val page = m.optString("url")
+                            consent = page.startsWith("https://consent.google.")
+                            // Pagina di passaggio: quella da leggere arriva dopo.
+                            if (consent || isGoogleNews(page)) return GeckoResult.fromValue("stop")
+                        } else {
                             val a = m.optJSONArray("feeds")
                             val page = m.optString("url")
                             feeds = (listOfNotNull(youtubeFeed(page), youtubeFeed(m.optString("canonical"))) +
                                 (0 until (a?.length() ?: 0)).map { a!!.getString(it) }).filter { it.startsWith("http") }.distinct()
                             return GeckoResult.fromValue("stop")
                         }
-                        "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html")))
+                        "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html"), m.optString("url")))
                         "empty" -> onArticle?.invoke(null)
                     }
                     return null

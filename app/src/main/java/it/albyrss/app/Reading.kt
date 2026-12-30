@@ -163,13 +163,20 @@ private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() ->
             arrived = null
             newTab()
             var waited = 0
-            while (arrived == null && waited < 30_000 && tab?.crashed != true) { delay(150); waited += 150 }
+            while (arrived == null && waited < 30_000 && tab?.crashed != true) {
+                delay(150)
+                if (tab?.consent == true) { if (!web) { web = true; m.message = m.str(R.string.consent_tip) } } else waited += 150
+            }
+            if (arrived != null && web && isGoogleNews(a.link)) web = false
             val got = arrived?.getOrNull()
             if (got != null) {
                 val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
                 if (goodEnough(blocks, feedHtml)) {
                     content = Content(blocks, got.byline, false)
-                    withContext(Dispatchers.IO) { m.store.saveFull(a.id, got.html) }
+                    withContext(Dispatchers.IO) {
+                        m.store.saveFull(a.id, got.html)
+                        if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
+                    }
                     m.markReady(a.id)
                     return@LaunchedEffect
                 }

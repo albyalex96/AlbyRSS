@@ -55,20 +55,21 @@ object Prefetch {
             tab = t
             t.load(a.link)
             val got = withTimeoutOrNull(25_000) {
-                while (!result.isCompleted && !t.crashed) delay(150)
+                while (!result.isCompleted && !t.crashed && !t.consent) delay(150)
                 if (result.isCompleted) result.await() else null
             }
             withContext(Dispatchers.IO) {
                 val blocks = got?.let { htmlToBlocks(it.html, a.link) }.orEmpty()
                 if (got != null && goodEnough(blocks, store.bodies(a.id).first)) {
                     store.saveFull(a.id, got.html)
+                    if (isGoogleNews(a.link) && got.url.startsWith("http")) store.setLink(a.id, got.url)
                     blocks.filterIsInstance<Block.Image>().take(6).forEach {
                         ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(it.url).memoryCachePolicy(CachePolicy.DISABLED).build())
                     }
                     true
                 } else {
                     // Se è caduta la rete si riproverà; altrimenti la pagina non è estraibile.
-                    if (allowed(ctx)) store.setTried(a.id)
+                    if (allowed(ctx) && !t.consent) store.setTried(a.id)
                     false
                 }
             }

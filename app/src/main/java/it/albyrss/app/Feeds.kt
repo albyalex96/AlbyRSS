@@ -201,6 +201,7 @@ private class FeedHandler(val base: String) : DefaultHandler() {
             "name" -> if (parent == "author") f["author"] = t
             "itunes:duration" -> f["duration"] = t
             "media:description" -> if (t.isNotEmpty()) f.putIfAbsent("summary", esc(t).replace("\n", "<br>"))
+            "source" -> if (parent == "item") f["source"] = t
             "news:source" -> if (t.isNotEmpty()) f["author"] = t
             "dc:creator" -> if (t.isNotEmpty()) f["author"] = t
         }
@@ -213,6 +214,11 @@ private class FeedHandler(val base: String) : DefaultHandler() {
         val title = plainText(f["title"].orEmpty()).ifEmpty { plainText(html).take(90) }
         if (link.isEmpty() && title.isEmpty()) return
         val abs = if (link.isEmpty()) "" else directLink(resolveUrl(site ?: base, link))
+        if (isGoogleNews(abs)) {   // "Titolo - Testata", e come testo solo un altro link
+            val source = f["source"]?.let(::plainText).orEmpty()
+            items += ParsedItem(guid.ifEmpty { abs }, title.removeSuffix(" - $source"), abs, "", null, source.ifEmpty { null }, f["date"]?.let(::parseDate))
+            return
+        }
         val img = f["image"] ?: IMG_SRC.find(html)?.groupValues?.get(1)?.let(::unescape)
         items += ParsedItem(
             guid.ifEmpty { abs.ifEmpty { title } }, title, abs, html,
@@ -275,6 +281,8 @@ fun directLink(url: String): String {
     val real = Regex("[?&]url=([^&]+)").find(url)?.groupValues?.get(1) ?: return url
     return try { java.net.URLDecoder.decode(real, "UTF-8") } catch (_: Exception) { url }
 }
+
+fun isGoogleNews(url: String) = url.startsWith("https://news.google.com/")
 
 fun parseDuration(s: String): Int? {
     val p = s.trim().split(':').map { it.toDoubleOrNull()?.toInt() ?: return null }

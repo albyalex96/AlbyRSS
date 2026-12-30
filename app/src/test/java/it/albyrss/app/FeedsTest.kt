@@ -124,5 +124,11 @@ Riga 2</media:description></media:group></entry></feed>""", "https://www.youtube
             discoverFeeds("""<link rel="canonical" href="https://www.youtube.com/channel/$id">""", "https://www.youtube.com/@x").single())
     }
 
+    @Test fun googleNews() {
+        val i = parseFeed("""<rss><channel><title>x</title><item><title>Musetti in finale - Il Messaggero</title><link>https://news.google.com/rss/articles/abc?oc=5</link>
+            <guid isPermaLink="false">abc</guid><description>&lt;a href="x"&gt;Musetti&lt;/a&gt;</description><source url="https://m.it">Il Messaggero</source></item></channel></rss>""", "https://news.google.com/rss/search")!!.items.single()
+        assertEquals("Musetti in finale", i.title); assertEquals("Il Messaggero", i.author); assertEquals("", i.html); assertEquals("abc", i.guid)
+    }
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }

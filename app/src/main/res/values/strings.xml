@@ -134,7 +134,7 @@
     <string name="tab_words">Words</string>
     <string name="tab_podcasts">Podcasts</string>
     <string name="words_hint">Word, person or topic</string>
-    <string name="words_note">You get the news that mentions it, from many newspapers, through Bing News.</string>
+    <string name="words_note">You get the news that mentions it, from many newspapers, through Google News.</string>
     <string name="podcast_hint">Search podcasts</string>
     <string name="podcast_none">No podcasts found</string>
     <string name="youtube_open">Open the channel and tap + to follow it</string>
@@ -164,5 +164,6 @@
     <string name="highlight_tip">Tap a sentence to highlight it. Tap it again to add a note.</string>
     <string name="note">Note</string>
     <string name="article_note">Note on the article</string>
+    <string name="consent_tip">Google asks for your cookie choice once. Then the article opens by itself.</string>
     <string name="ext_added">Extension installed</string>
 </resources>

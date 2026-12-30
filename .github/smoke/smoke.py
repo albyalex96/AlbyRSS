@@ -65,6 +65,8 @@ home(); shot("aggiornata")
 def words():
     tap("Open menu"); tap("Follow something new"); tap("Words"); type_in("Word, person or topic", "tennis"); tap("Follow"); time.sleep(6); shot("parole")
     tap("Back"); tap("Open menu"); tap("tennis"); time.sleep(3); shot("parole-elenco")
+    a = [d for d in nodes() if d["text"] and int(re.findall(r"\d+", d["bounds"])[1]) > 250]
+    tap_node(a[0]); wait_text("^Open web page$|could not be extracted", 45); time.sleep(1); shot("parole-articolo")
 def podcast():
     home(); tap("Open menu"); tap("Follow something new"); tap("Podcasts"); type_in("Search podcasts", "global news podcast bbc"); tap("Search"); time.sleep(5); shot("podcast-ricerca")
     name = next((d["text"] for d in nodes() if "Global News" in d["text"] and d["class"].endswith("TextView")), None)
@@ -102,9 +104,12 @@ def background():
     sh(f"am start -n {PKG}/.MainActivity; input keyevent 3"); 
     sh(f"sleep 0"); time.sleep(3); sh("am kill " + PKG); time.sleep(2)
     print("sqlite:", sh(f"sqlite3 {db} \"DELETE FROM items; UPDATE feeds SET etag=NULL, modified=NULL;\""), flush=True)
-    jobs = re.findall(r"JOB #\S+/(\d+): \S+ " + PKG, sh("dumpsys jobscheduler"))
-    print("== LAVORI:", jobs, "processo attivo:", sh("pidof " + PKG).strip() or "no", flush=True)
-    for j in jobs[:3]: print(sh(f"cmd jobscheduler run -f {PKG} {j}").strip())
+    sh("settings put global auto_time 0; date -s @$(( $(date +%s) + 14400 ))"); time.sleep(3)   # il turno successivo è tra 3 ore
+    d = [l.strip() for l in sh("dumpsys jobscheduler").splitlines() if re.match(r"\s*JOB ", l) and PKG in l]
+    print("== LAVORI:", d[:6], "processo attivo:", sh("pidof " + PKG).strip() or "no", flush=True)
+    for l in d[:4]:
+        k = re.search(r"/(\d+):", l)
+        if k: print(sh(f"cmd jobscheduler run -f -n androidx.work.systemjobscheduler {PKG} {k[1]}").strip(), flush=True)
     time.sleep(100)
     print("== SOTTOFONDO articoli/pronti/tentati:", sh(f"sqlite3 {db} \"SELECT COUNT(*), SUM(full IS NOT NULL), SUM(tried), SUM(hidden=2) FROM items\"").strip())
     print("== NOTIFICHE:", len(re.findall("NotificationRecord\\(.*" + PKG, sh("dumpsys notification --noredact"))), flush=True)
@@ -113,7 +118,8 @@ def youtube():
     home(); share("https://www.youtube.com/@BBCNews"); tap("Follow"); time.sleep(14); shot("youtube")
     if has("Follow this website"): tap("Follow this website"); time.sleep(5); shot("youtube-seguito")
     home(); tap("Open menu"); time.sleep(1); shot("menu-finale")
-for n_, f_ in [("parole", words), ("podcast", podcast), ("voce", speech), ("evidenzia", highlight), ("regole", rules), ("youtube", youtube), ("sottofondo", background)]: step(n_, f_)
+for n_, f_ in [("parole", words), ("podcast", podcast), ("voce", speech), ("evidenzia", highlight), ("regole", rules), ("youtube", youtube), ("sottofondo", background)]:
+    if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Apri il menu"); tap("Filtri e avvisi"); time.sleep(2); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
 print("== CRASH:", "\n".join(re.findall(r".*(?: E AndroidRuntime|ANR in).*", log)[:60]))

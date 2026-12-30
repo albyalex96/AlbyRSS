@@ -159,6 +159,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     }
     /** Le estensioni sono cambiate: i testi preparati ma non ancora letti vanno rifatti. */
     fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
+    fun setLink(id: Long, url: String) = writableDatabase.execSQL("UPDATE items SET link = ? WHERE id = ?", arrayOf<Any>(url, id))
     fun setTried(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 1 WHERE id = ?", arrayOf<Any>(id))
 
     /** Tra i primi [n] non letti, quelli ancora da preparare. */
@@ -306,9 +307,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
                     put("image", i.image); put("author", i.author); put("seen", now)
                     put("audio", i.audio); put("duration", i.duration)
                 }
+                // Il link di passaggio di Google non deve sostituire quello vero già trovato.
+                if (isGoogleNews(i.link)) v.remove("link")
                 val changed = db.update("items", v, "feed_id = ? AND guid = ?", arrayOf("$feedId", i.guid))
                 if (changed == 0) {
-                    v.put("feed_id", feedId); v.put("guid", i.guid)
+                    v.put("feed_id", feedId); v.put("guid", i.guid); v.put("link", i.link)
                     v.put("published", minOf(i.published ?: (now - n), now))
                     db.insertWithOnConflict("items", null, v, SQLiteDatabase.CONFLICT_IGNORE)
                 }
@@ -420,11 +423,13 @@ object Sync {
         return null
     }
 
-    /** Feed di Bing Notizie su una parola o una frase, nella lingua del telefono. */
+    /** Google News offre questi feed per l'uso personale in un lettore. */
     suspend fun follow(store: Store, words: String, folder: String): String = withContext(Dispatchers.IO) {
         val l = java.util.Locale.getDefault()
-        val market = if (l.language == "it") "it-IT" else if (l.country.length == 2) "${l.language}-${l.country}" else "en-US"
-        val url = "https://www.bing.com/news/search?q=" + java.net.URLEncoder.encode(words.trim(), "UTF-8") + "&format=rss&setmkt=$market&setlang=${l.language}"
+        val lang = l.language
+        val country = if (lang == "it") "IT" else l.country.takeIf { it.length == 2 } ?: "US"
+        val url = "https://news.google.com/rss/search?q=" + java.net.URLEncoder.encode(words.trim(), "UTF-8") +
+            "&hl=${if (lang == "en") "en-$country" else lang}&gl=$country&ceid=$country:$lang"
         val r = Http.get(url)
         val feed = parseFeed(r.text, r.url) ?: throw AppError(R.string.err_not_feed)
         val id = store.addFeed(url, words.trim(), null, folder, false) ?: throw AppError(R.string.err_already)
