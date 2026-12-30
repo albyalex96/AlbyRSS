@@ -1,0 +1,10 @@
+name: Sonda
+on: { push: { branches: [sonda] } }
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA='AlbyRSS/0.1 (Android; +https://github.com/albyalex96/AlbyRSS)'
+          for u in 'https://www.bing.com/news/search?q=tennis&format=rss&setmkt=it-IT&setlang=it' 'https://www.bing.com/news/search?q=tennis&format=rss' 'https://www.bing.com/news/search?q=tennis&format=RSS&cc=IT' 'https://news.google.com/rss/search?q=tennis&hl=it&gl=IT&ceid=IT:it' 'https://www.ilpost.it/feed/'; do
+            echo "@@ $u"; curl -sL -A "$UA" -o o -w '%{http_code} %{content_type} %{url_effective} %{size_download}\n' "$u"; head -c 700 o; echo; grep -o '<item>.*' o | head -c 700; echo; done
