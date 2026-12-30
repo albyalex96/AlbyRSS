@@ -139,7 +139,7 @@ def cerca():
     home(); tap("Search"); time.sleep(1); sh("input text '" + "%s".join(reversed(w)) + "'"); time.sleep(4); shot("cerca")
 def spazio():
     home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); shot("impostazioni-fondo"); tap("Space and cleanup"); time.sleep(3); shot("spazio"); tap("90"); tap("Clear"); time.sleep(5); shot("spazio-svuotato"); sh("input keyevent 4"); time.sleep(1); shot("impostazioni-90")
-V0 = ver()
+V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
     for k in range(15):
