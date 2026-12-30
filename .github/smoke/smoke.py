@@ -76,8 +76,16 @@ def today():
     print("== PUNTO CONSERVATO:", len(set(before) & set(after)), "su", len(set(before)), flush=True)
 def tabs():
     tap("Sources"); time.sleep(3); shot("fonti"); tap("Listen"); time.sleep(2); shot("ascolta"); tap("Read me the news"); time.sleep(8); shot("ascolto"); tap("Close"); tap("Saved"); time.sleep(1); shot("salvati"); tap("Today")
+def color():
+    """Il selettore da solo, con i log di sistema a ogni passo."""
+    home(); tap("Sources"); tap("Settings"); time.sleep(3)
+    tap("Text"); time.sleep(2); shot("foglio-testo"); sh("input keyevent 4"); time.sleep(2)
+    adb("logcat", "-c"); tap("Color and theme"); time.sleep(3)
+    try: print("== DOPO IL TOCCO:", sh("dumpsys gfxinfo " + PKG + " | grep -E 'Total frames|Janky|99th'"), "\n".join([l for l in adb("logcat", "-d").decode("utf8", "replace").splitlines() if re.search(r" [EF] |albyrss|Compose|SurfaceFlinger", l)][-60:]), flush=True)
+    except Exception as e: print("== LOG NON DISPONIBILI", repr(e), adb("get-state"), flush=True)
+    shot("colore"); print("== CPU:", sh("top -b -n 1 | head -12"), flush=True)
 def settings():
-    tap("Sources"); tap("Settings"); time.sleep(4); shot("impostazioni"); tap("Color and theme"); time.sleep(2); shot("colore")
+    home(); tap("Sources"); tap("Settings"); time.sleep(4); shot("impostazioni"); tap("Color and theme"); time.sleep(2); shot("colore")
     tap("#2F6BFF"); time.sleep(1)
     w = [d for d in nodes() if d["content-desc"] == "Shade"][0]; a, b, c, e = map(int, re.findall(r"\d+", w["bounds"]))
     sh(f"input swipe {a+60} {b+60} {c-120} {b+90} 400"); time.sleep(1); shot("colore-trascinato"); tap("#2F6BFF"); tap("Dark"); time.sleep(1); shot("colore-scuro")
@@ -85,13 +93,13 @@ def settings():
     for n_ in ("Text", "Ready ahead", "Updates", "Backup"): tap(n_); time.sleep(1); shot("foglio-" + n_[:5]); sh("input keyevent 4"); time.sleep(1)
     tap("Back"); tap("Today"); time.sleep(2); shot("oggi-blu-scuro"); first_article(); time.sleep(8); shot("articolo-blu-scuro")
 def words():
-    home(); tap("Sources"); tap("Follow something new"); time.sleep(1); shot("aggiungi"); tap("Words"); type_in("Word, person or topic", "tennis"); tap("Follow"); time.sleep(7); tap("Back"); tap("tennis"); time.sleep(3); shot("parola")
+    home(); tap("Sources"); tap("Follow something new"); time.sleep(1); shot("aggiungi"); tap("Words"); type_in("Word, person or topic", "tennis"); tap("Follow"); time.sleep(5); shot("parola-aggiunta"); tap("Back"); tap("tennis"); time.sleep(3); shot("parola")
 def reddit():
     home(); tap("Sources"); swipe(); shot("fonti-reddit"); tap("r/italy"); time.sleep(12); shot("reddit"); tap("Sign in"); time.sleep(10); shot("reddit-accesso")
 def styles():
     home()
     for s_ in ("Cards", "Compact", "Mosaic"): tap("More options"); tap(s_); time.sleep(2); shot("stile-" + s_)
-for n_, f_ in [("oggi", today), ("schede", tabs), ("impostazioni", settings), ("parole", words), ("reddit", reddit), ("stili", styles)]:
+for n_, f_ in [("selettore", color), ("oggi", today), ("schede", tabs), ("impostazioni", settings), ("parole", words), ("reddit", reddit), ("stili", styles)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); time.sleep(3); shot("italiano"); tap("Fonti"); tap("Impostazioni"); time.sleep(3); shot("italiano-impostazioni")
 log = adb("logcat", "-d").decode("utf8", "replace")

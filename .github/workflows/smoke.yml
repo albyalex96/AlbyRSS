@@ -7,7 +7,8 @@ jobs:
   smoke:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { api: [34, 31] } }
     env: { STEPS: "${{ inputs.steps }}" }
     steps:
       - uses: actions/checkout@v4
@@ -20,7 +21,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -30,4 +31,4 @@ jobs:
           script: pip install --break-system-packages -q pillow; adb install old.apk && python3 .github/smoke/smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: shots, path: shots }
+        with: { name: "shots-${{ matrix.api }}", path: shots }
