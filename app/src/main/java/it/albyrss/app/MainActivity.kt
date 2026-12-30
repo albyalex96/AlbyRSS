@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Gli stati condivisi nascono qui, sul thread principale e prima di disegnare: se li
+        // creasse per primo un lavoro in sottofondo, Compose potrebbe leggerli troppo presto.
+        Downloads.changed.intValue; Downloads.progress.size; Audio.track; Gecko.changes; Prefetch.active.size
+        model.stack.size
         if (savedInstanceState == null) handle(intent)
         setContent {
             val dark = when (model.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }

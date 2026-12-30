@@ -183,7 +183,7 @@ private fun HomeHeader(m: AppModel, search: () -> Unit) {
         if (m.tab == Tabs.TODAY) {
             val mine = m.feeds.filter { f -> !f.isReddit && when (val x = m.filter) { is Filter.Folder -> f.folder == x.name; is Filter.OfFeed -> f.id == x.id; else -> true } }
             val n = mine.sumOf { it.unread }
-            RollingText(pluralStringResource(R.plurals.unread, n, n), MaterialTheme.typography.bodyLarge, LocalPalette.current.soft, Modifier.padding(top = 4.dp))
+            if (n > 0) RollingText(pluralStringResource(R.plurals.unread, n, n), MaterialTheme.typography.bodyLarge, LocalPalette.current.soft, Modifier.padding(top = 4.dp))
         }
     }
     when (m.tab) {
@@ -425,11 +425,14 @@ private fun Tile(m: AppModel, i: Int, modifier: Modifier, hero: Boolean, image: 
     Swipeable(right, left, shape, modifier) { Surface(Modifier.fillMaxWidth(), shape, bg, ink) {
         Column(Modifier.combinedClickable(onClick = { open(i) }, onLongClick = { m.setRead(a.id, !a.read) }).padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 8.dp)) {
             Text(a.title, maxLines = 5, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall.copy(fontSize = if (hero) 27.sp else 21.sp, lineHeight = if (hero) 30.sp else 25.sp, letterSpacing = (-0.4).sp))
-            if (image && a.image != null) AsyncImage(a.image, null, Modifier.padding(top = 12.dp).fillMaxWidth().aspectRatio(if (hero) 1.9f else 2.3f).clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.raised), contentScale = ContentScale.Crop, alpha = if (a.read) 0.6f else 1f)
+            // Se l'immagine non si può mostrare, il riquadro sparisce invece di restare vuoto.
+            var broken by remember(a.image) { mutableStateOf(false) }
+            if (image && a.image != null && !broken) AsyncImage(a.image, null, onError = { broken = true }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth().aspectRatio(if (hero) 1.9f else 2.3f).clip(RoundedCornerShape(18.dp)).background(LocalPalette.current.raised), contentScale = ContentScale.Crop, alpha = if (a.read) 0.6f else 1f)
             Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
-                Text("${a.feedTitle} · ${a.time}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                Marks(a)
-                if (a.audio != null) {
+                // Nei podcast prima la durata: è quella che serve per scegliere.
+                Text(if (a.audio != null) "${a.time} · ${a.feedTitle}" else "${a.feedTitle} · ${a.time}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                if (a.audio == null) Marks(a) else {
+                    if (Audio.track?.id == a.id) Equalizer(Audio.playing)
                     DownloadButton(a)
                     IconButton({ m.listen(i) }, Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayArrow, stringResource(R.string.play)) }
                 }

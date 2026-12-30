@@ -299,7 +299,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (!text.trimStart().startsWith("{")) { importOpml(uri); return@launch }
             try {
                 val missing = withContext(Dispatchers.IO) { Backup.read(getApplication(), text) }
-                applyPrefs()
+                applyPrefs(); loadRules()
                 message = if (missing.isEmpty()) str(R.string.restore_done) else str(R.string.restore_extensions, missing.joinToString(", "))
                 load(); refresh()
             } catch (_: Exception) { message = str(R.string.restore_failed) }

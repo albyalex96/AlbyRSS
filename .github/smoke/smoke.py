@@ -91,7 +91,7 @@ def podcast():
         time.sleep(4)
     shot("scaricato"); print("== FILE:", sh(f"run-as {PKG} ls -la files/podcasts 2>&1; su 0 ls -la /data/data/{PKG}/files/podcasts").strip()[-200:], flush=True)
     sh("svc wifi disable; svc data disable"); time.sleep(3); tap("Play"); time.sleep(8); print("== PODCAST SENZA RETE:", media(), flush=True); shot("mini")
-    n = [d for d in nodes() if d["content-desc"] == "Playing now"]; tap_node(n[-1]); time.sleep(2); shot("lettore"); tap("Forward 15 seconds"); tap("Forward 15 seconds"); tap("Sleep timer"); time.sleep(1); shot("timer"); tap("30 minutes"); time.sleep(1); shot("lettore-timer")
+    n = [d for d in nodes() if d["text"] == "Global News Podcast"]; tap_node(n[-1]); time.sleep(2); shot("lettore"); tap("Forward 15 seconds"); tap("Forward 15 seconds"); tap("Sleep timer"); time.sleep(1); shot("timer"); tap("30 minutes"); time.sleep(1); shot("lettore-timer")
     sh("svc wifi enable; svc data enable"); sh("input keyevent 4"); time.sleep(1); tap("Close"); time.sleep(3)
 def rassegna():
     home(); tap("Sources"); tap("Settings"); time.sleep(3); shot("impostazioni"); tap("Morning briefing"); time.sleep(1); shot("rassegna"); tap("Try it now"); sh("input keyevent 4"); sh("input keyevent 3")
@@ -104,7 +104,7 @@ def regole():
     swipe(); tap("All feeds"); time.sleep(1); tap("BBC News"); tap("Save"); time.sleep(3); shot("regole"); home(); tap("Sources"); tap("BBC News"); time.sleep(2); shot("solo-questi")
     home(); tap("Sources"); e = [d for d in nodes() if d["content-desc"] == "Edit"]; tap_node(e[-1]); time.sleep(1); shot("modifica-fonte")
 def widget():
-    home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("Widget"); time.sleep(4); shot("widget-richiesta"); tap("Add to home screen", wait=5) or tap("Add automatically", wait=3) or tap("Add", wait=3); time.sleep(3); sh("input keyevent 3"); time.sleep(5); shot("widget")
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("Widget"); time.sleep(4); shot("widget-richiesta"); tap("Add to home screen", wait=5) or tap("Add to Home screen", wait=5) or tap("Add automatically", wait=3) or tap("Add", wait=3); time.sleep(3); sh("input keyevent 3"); time.sleep(5); shot("widget")
     if not has("Read me the news"): sh("input swipe 900 1200 100 1200 200"); time.sleep(3); shot("widget-pagina-2")
 def copia():
     home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("Backup"); time.sleep(1); shot("copia"); tap("Save a full copy"); time.sleep(4); shot("copia-salva"); tap("Save", wait=6) or tap("SAVE", wait=4); time.sleep(4); shot("copia-fatta")
@@ -112,7 +112,13 @@ def copia():
     print("== SVUOTO:", sh(f"pm clear {PKG}").strip()); home(); time.sleep(3); shot("vuota"); tap("Sources"); tap("Settings"); time.sleep(3); swipe(); tap("Backup"); tap("Restore from a file"); time.sleep(4)
     if not has("albyrss-backup.json"): tap("Show roots", wait=5); tap("Downloads", wait=5)
     shot("scegli-file"); tap("albyrss-backup.json"); time.sleep(8); shot("ripristinata"); home(); time.sleep(4); shot("dopo-ripristino"); tap("Sources"); time.sleep(2); shot("fonti-ripristinate"); tap("Saved"); time.sleep(2); shot("salvati-ripristinati")
-for n_, f_ in [("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia)]:
+def avvii():
+    adb("logcat", "-c"); bad = 0
+    for k in range(15):
+        sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
+        if not sh("pidof " + PKG).strip(): bad += 1
+    print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
