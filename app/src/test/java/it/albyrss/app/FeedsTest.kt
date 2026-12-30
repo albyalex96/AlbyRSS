@@ -152,5 +152,13 @@ Riga 2</media:description></media:group></entry></feed>""", "https://www.youtube
 
     @Test fun aTurno() = assertEquals(listOf("a1", "b1", "a2", "a3"), takeTurns(listOf("a1", "a2", "a3", "a4", "b1"), 4) { it[0] })
 
+    @Test fun versioni() {
+        val v = listOf("0.1.17", "1.0.0-beta.9", "1.0.0-beta.18", "1.0.0", "1.0.0.21", "1.0.1", "1.10.0", "2.0")
+        for (i in v.indices) for (j in v.indices) assertEquals("${v[i]} ${v[j]}", i.compareTo(j), Integer.signum(compareVersions(v[i], v[j])))
+        val n = java.io.File("src/main/assets/notes.md").takeIf { it.exists() }?.readText() ?: "## Italiano\nCiao\n\n- uno\n## English\nHi\n- one\n"
+        assertTrue(notesFor(n, "it").size >= 2); assertNotEquals(notesFor(n, "it"), notesFor(n, "fr")); assertEquals(notesFor(n, "en"), notesFor(n, "fr"))
+        assertEquals(listOf("testo libero"), notesFor("testo libero", "it"))
+    }
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }

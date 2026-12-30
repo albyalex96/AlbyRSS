@@ -9,10 +9,11 @@ android {
 
     defaultConfig {
         applicationId = "it.albyrss.app"
-        minSdk = 26
+        // 28: da qui in poi Android accetta il passaggio alla chiave di firma definitiva.
+        minSdk = 28
         targetSdk = 36
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.$versionCode"
+        versionName = System.getenv("APP_VERSION") ?: rootProject.file("version.txt").readText().trim()
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -31,7 +32,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Firma di prova: per il Play Store serve una chiave propria.
+            // Provvisoria: la firma definitiva la mette .github/sign.sh nella build di GitHub.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

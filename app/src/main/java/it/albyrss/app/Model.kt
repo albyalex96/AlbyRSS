@@ -31,6 +31,8 @@ enum class ListStyle { MAGAZINE, CARDS, COMPACT }
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", 0)
     val store = Store.get(app)
+    /** Prima apertura in assoluto: niente "novità" a chi non ha mai visto l'app. */
+    val firstRun = prefs.all.isEmpty()
 
     val stack = mutableStateListOf<Screen>(Screen.Home)
     var feeds by mutableStateOf<List<Feed>>(emptyList()); private set

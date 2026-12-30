@@ -518,6 +518,7 @@ fun BrowserScreen(m: AppModel, start: String) {
 }
 
 const val REDDIT_LOGIN = "https://www.reddit.com/login/"
+const val REDDIT_HOME = "https://www.reddit.com/"
 
 /** Reddit nell'app: i propri subreddit in alto, sotto la pagina di Reddit con accesso ed estensioni. */
 @Composable
@@ -541,8 +542,9 @@ fun RedditScreen(m: AppModel, start: String) {
                 SquareButton(Icons.Outlined.Refresh, stringResource(R.string.refresh)) { tab.reload() }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 10.dp), Arrangement.spacedBy(8.dp)) {
-                for (f in subs) Pill(f.title, f.title.equals("r/$here", true)) { tab.load(f.url) }
-                Pill(stringResource(R.string.reddit_login_short), "/login" in tab.url) { tab.load(REDDIT_LOGIN) }
+                if (Reddit.logged) Pill(stringResource(R.string.reddit_home_short), tab.url.removeSuffix("/") == REDDIT_HOME.removeSuffix("/")) { tab.load(REDDIT_HOME) }
+                for (f in subs) Pill(f.title, f.title.equals("r/$here", true), Reddit.icon(f.title)) { tab.load(f.url) }
+                if (!Reddit.logged) Pill(stringResource(R.string.reddit_login_short), "/login" in tab.url) { tab.load(REDDIT_LOGIN) }
             }
         }
     }) { pad ->
@@ -554,9 +556,12 @@ fun RedditScreen(m: AppModel, start: String) {
 }
 
 @Composable
-private fun Pill(label: String, on: Boolean, onClick: () -> Unit) {
+private fun Pill(label: String, on: Boolean, icon: String? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     Surface(onClick, Modifier.height(44.dp), shape = RoundedCornerShape(16.dp), color = if (on) p.accent else p.card, contentColor = if (on) p.onAccent else p.ink) {
-        Box(Modifier.fillMaxHeight().padding(horizontal = 16.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.labelLarge) }
+        Row(Modifier.fillMaxHeight().padding(start = if (icon != null) 10.dp else 16.dp, end = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            if (icon != null) AsyncImage(icon, null, Modifier.size(26.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+            Text(label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

@@ -160,6 +160,28 @@ object Gecko {
     }
 }
 
+/** Quello che si vede nelle pagine di Reddit aperte dall'utente: accesso fatto e icone dei subreddit. */
+object Reddit {
+    var logged by mutableStateOf(false); private set
+    val icons = mutableStateMapOf<String, String>()
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("reddit", 0)
+
+    fun load(ctx: Context) {
+        for ((k, v) in prefs(ctx).all) if (k == "logged") logged = v == true else if (v is String) icons[k] = v
+    }
+
+    fun seen(ctx: Context, m: JSONObject) {
+        val e = prefs(ctx).edit()
+        if (!m.isNull("logged")) { logged = m.getBoolean("logged"); e.putBoolean("logged", logged) }
+        m.optJSONObject("icons")?.let { o ->
+            for (k in o.keys()) { val v = o.getString(k); if (v.startsWith("https://") && icons[k] != v) { icons[k] = v; e.putString(k, v) } }
+        }
+        e.apply()
+    }
+
+    fun icon(title: String): String? = if (title.startsWith("r/")) icons[title.drop(2).lowercase()] else null
+}
+
 data class Extracted(val title: String, val byline: String, val html: String, val url: String)
 
 /**
@@ -233,6 +255,7 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
                                 (0 until (a?.length() ?: 0)).map { a!!.getString(it) }).filter { it.startsWith("http") }.distinct()
                             return GeckoResult.fromValue("stop")
                         }
+                        "reddit" -> if (onArticle == null) Reddit.seen(ctx, m)
                         "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html"), m.optString("url")))
                         "empty" -> onArticle?.invoke(null)
                     }

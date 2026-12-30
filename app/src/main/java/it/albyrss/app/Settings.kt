@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
@@ -74,6 +75,9 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
             { SettingTile(Icons.Outlined.Extension, stringResource(R.string.extensions), stringResource(R.string.manage), p.tiles[1], p.ink, it) { m.open(Screen.Extensions()) } })
         Pair2({ SettingTile(Icons.Outlined.Archive, stringResource(R.string.backup), stringResource(R.string.backup_sub), p.card, p.ink, it) { sheet = Sheet.BACKUP } },
             { SettingTile(Icons.Outlined.Widgets, stringResource(R.string.widget), stringResource(R.string.widget_add), p.card, p.ink, it) { pinWidget(ctx) { m.message = m.str(R.string.widget_manual) } } })
+        val update = Updater.release
+        SettingTile(Icons.Outlined.SystemUpdate, stringResource(R.string.app_version), if (update != null) stringResource(R.string.update_available, update.version) else stringResource(R.string.version_n, Updater.version(ctx)),
+            if (update != null) p.accent else p.card, if (update != null) p.onAccent else p.ink, Modifier.fillMaxWidth()) { Updater.open = true; Updater.check(ctx, true) }
     }
     sheet?.let { s ->
         ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

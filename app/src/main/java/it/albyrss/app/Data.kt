@@ -518,6 +518,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             Sync.refresh(store, store.feeds())
             Notifier.alert(applicationContext, Sync.organize(store))
             Widget.refresh(applicationContext)
+            Updater.background(applicationContext)
             // Android concede 10 minuti in tutto.
             if (Prefetch.allowed(applicationContext)) withContext(Dispatchers.Main) { Prefetch.batch(applicationContext, 6 * 60_000L) }
         }

@@ -14,6 +14,7 @@ object Notifier {
     private const val ALERTS = "alerts"
     const val AUDIO = "audio"
     const val EXTRA_ARTICLE = "article"
+    const val EXTRA_UPDATE = "update"
 
     fun canNotify(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -28,6 +29,15 @@ object Notifier {
         val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (id != null) i.putExtra(EXTRA_ARTICLE, id)
         return PendingIntent.getActivity(ctx, (id ?: 0L).hashCode(), i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Nuova versione disponibile, oppure aggiornamento appena concluso. */
+    fun update(ctx: Context, title: String, text: String) {
+        if (!canNotify(ctx)) return
+        channels(ctx)
+        val open = PendingIntent.getActivity(ctx, 11, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_UPDATE, true), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        ctx.getSystemService(NotificationManager::class.java).notify("update", 3, Notification.Builder(ctx, ALERTS).setSmallIcon(R.drawable.ic_stat).setAutoCancel(true)
+            .setContentTitle(title).setContentText(text).setContentIntent(open).build())
     }
 
     /** La rassegna all'ora scelta: elenco delle notizie e tasto per ascoltarle. */

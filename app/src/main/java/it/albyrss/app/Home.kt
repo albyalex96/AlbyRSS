@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Subject
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DoneAll
@@ -186,6 +188,8 @@ private fun HomeHeader(m: AppModel, search: () -> Unit) {
             if (n > 0) RollingText(pluralStringResource(R.plurals.unread, n, n), MaterialTheme.typography.bodyLarge, LocalPalette.current.soft, Modifier.padding(top = 4.dp))
         }
     }
+    val news = Updater.release
+    if (m.tab == Tabs.TODAY && m.filter == Filter.All && news != null) WideAction(Icons.Outlined.SystemUpdate, stringResource(R.string.update_available, news.version), stringResource(R.string.update_tap)) { Updater.open = true }
     when (m.tab) {
         Tabs.LISTEN -> {
             val any = m.unreadToHear
@@ -243,7 +247,9 @@ private fun Sources(m: AppModel) {
             Text(stringResource(R.string.reddit), Modifier.padding(start = 20.dp, top = 24.dp, bottom = 10.dp), style = MaterialTheme.typography.titleLarge)
             Group {
                 for (f in subs) FeedRow(f, { m.open(Screen.Reddit(f.url)) }) { editing = f }
-                SourceRow({ Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(p.raised), Alignment.Center) { Icon(Icons.AutoMirrored.Outlined.Login, null, Modifier.size(20.dp), p.ink) } }, stringResource(R.string.reddit_login), 0) { m.open(Screen.Reddit(REDDIT_LOGIN)) }
+                val logged = Reddit.logged
+                SourceRow({ Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(p.raised), Alignment.Center) { Icon(if (logged) Icons.Outlined.Home else Icons.AutoMirrored.Outlined.Login, null, Modifier.size(20.dp), p.ink) } },
+                    stringResource(if (logged) R.string.reddit_home else R.string.reddit_login), 0) { m.open(Screen.Reddit(if (logged) REDDIT_HOME else REDDIT_LOGIN)) }
             }
         }
     }
@@ -273,7 +279,9 @@ fun FeedBadge(title: String, size: Int = 38, site: String? = null) {
     Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.32f).dp)).background(p.tiles[Math.floorMod(title.hashCode(), p.tiles.size)]), Alignment.Center) {
         Text(title.removePrefix("r/").firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "•", color = p.ink, style = MaterialTheme.typography.titleLarge.copy(fontSize = (size * 0.48f).sp))
         val host = site?.let { Regex("^https?://([^/]+)").find(it)?.groupValues?.get(1) }
-        if (host != null && !isGoogleNews("https://$host/")) AsyncImage("https://$host/apple-touch-icon.png", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val sub = Reddit.icon(title)
+        if (sub != null) AsyncImage(sub, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else if (host != null && !isGoogleNews("https://$host/")) AsyncImage("https://$host/apple-touch-icon.png", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 

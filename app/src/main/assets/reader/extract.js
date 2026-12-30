@@ -1,4 +1,34 @@
 "use strict";
+// Dalla pagina di Reddit aperta dall'utente: se l'accesso è fatto e le icone delle comunità che si vedono.
+function redditState(doc) {
+  const app = doc.querySelector("shreddit-app");
+  const flag = app && app.getAttribute("user-logged-in");
+  let logged = null; // null = non si capisce, resta quello che si sapeva
+  if (flag === "true" || doc.querySelector("#expand-user-drawer-button, body.loggedin")) logged = true;
+  else if (flag === "false" || doc.querySelector("#login-button, .login-required")) logged = false;
+  const icons = {};
+  const put = (name, img) => {
+    const src = img && (img.currentSrc || img.src || img.getAttribute("src"));
+    if (!name || !src || icons[name.toLowerCase()]) return;
+    try { if (/\.(redditmedia|redditstatic|redd)\.(com|it)$/.test(new URL(src).hostname)) icons[name.toLowerCase()] = src; } catch (_) {}
+  };
+  const here = (/^\/r\/(\w+)/.exec(doc.location ? doc.location.pathname : "") || [])[1];
+  put(here, doc.querySelector("shreddit-subreddit-header img[src*='communityIcon'], img.shreddit-subreddit-icon__icon"));
+  for (const a of doc.querySelectorAll('a[href*="/r/"]')) {
+    const m = /\/r\/(\w+)\/?$/.exec(a.getAttribute("href"));
+    if (m) put(m[1], a.querySelector("img[src*='communityIcon'], img[src*='styles.redditmedia'], img.shreddit-subreddit-icon__icon"));
+  }
+  return { type: "reddit", logged, icons };
+}
+function watchReddit(send) {
+  let last = "";
+  const look = () => {
+    if (document.hidden) return;
+    const now = JSON.stringify(redditState(document));
+    if (now !== last) { last = now; send(JSON.parse(now)).catch(() => {}); }
+  };
+  look(); setTimeout(look, 1500); setInterval(look, 4000);
+}
 // Aspetta che la pagina si assesti (le estensioni installate ci lavorano nel
 // frattempo), poi ne estrae l'articolo e lo consegna all'app.
 (async () => {
@@ -8,7 +38,10 @@
     const feeds = [...document.querySelectorAll('link[rel~="alternate"][type="application/rss+xml"], link[rel~="alternate"][type="application/atom+xml"]')]
       .map((l) => l.href).slice(0, 5);
     const canonical = (document.querySelector('link[rel="canonical"]') || {}).href || "";
-    if (await send({ type: "hello", url: location.href, feeds, canonical }) === "stop") return;
+    if (await send({ type: "hello", url: location.href, feeds, canonical }) === "stop") {
+      if (window === top && /(^|\.)reddit\.com$/.test(location.hostname)) watchReddit(send);
+      return;
+    }
   } catch (e) {
     return;
   }

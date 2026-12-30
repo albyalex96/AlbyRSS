@@ -258,6 +258,23 @@ fun subreddit(input: String): String? =
         ?: Regex("^(?:https?://)?(?:[a-z]+\\.)?reddit\\.com/r/([A-Za-z0-9_]{2,21})(?:[/?].*)?$").find(input.trim()))
         ?.groupValues?.get(1)
 
+/** "1.0.0-beta.3" < "1.0.0" < "1.0.0.21" < "1.0.1". Negativo se [a] è più vecchia. */
+fun compareVersions(a: String, b: String): Int {
+    fun nums(s: String) = Regex("\\d+").findAll(s).map { it.value.toLong() }.toList()
+    fun cmp(x: List<Long>, y: List<Long>): Int { for (i in 0 until maxOf(x.size, y.size)) { val d = (x.getOrElse(i) { 0 }).compareTo(y.getOrElse(i) { 0 }); if (d != 0) return d }; return 0 }
+    val base = cmp(nums(a.substringBefore('-')), nums(b.substringBefore('-')))
+    if (base != 0) return base
+    val pa = a.substringAfter('-', ""); val pb = b.substringAfter('-', "")
+    return if (pa.isEmpty() || pb.isEmpty()) pb.length.compareTo(pa.length) else cmp(nums(pa), nums(pb))
+}
+
+/** Righe delle novità nella lingua richiesta; se manca, in inglese. */
+fun notesFor(text: String, language: String): List<String> {
+    val sections = text.replace("\r", "").split(Regex("(?m)^## ")).drop(1).associate { it.substringBefore('\n').trim().lowercase() to it.substringAfter('\n') }
+    val body = sections[if (language == "it") "italiano" else "english"] ?: sections["english"] ?: text
+    return body.lines().map { it.trim() }.filter { it.isNotEmpty() }
+}
+
 sealed interface AddonLink {
     /** Pagina del catalogo Mozilla: il file va chiesto al catalogo. */
     data class Page(val slug: String) : AddonLink

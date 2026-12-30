@@ -44,8 +44,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Gli stati condivisi nascono qui, sul thread principale e prima di disegnare: se li
         // creasse per primo un lavoro in sottofondo, Compose potrebbe leggerli troppo presto.
-        Downloads.changed.intValue; Downloads.progress.size; Audio.track; Gecko.changes; Prefetch.active.size
+        Downloads.changed.intValue; Downloads.progress.size; Audio.track; Gecko.changes; Prefetch.active.size; Updater.step
         model.stack.size
+        Reddit.load(applicationContext)
+        if (savedInstanceState == null) Updater.opened(applicationContext, model.firstRun)
         if (savedInstanceState == null) handle(intent)
         setContent {
             val dark = when (model.theme) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
@@ -57,7 +59,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); model.visible = true; model.returned() }
+    override fun onStart() { super.onStart(); model.visible = true; model.returned(); Updater.check(applicationContext, false) }
     override fun onStop() { super.onStop(); model.visible = false }
 
     override fun onNewIntent(intent: Intent) {
@@ -66,6 +68,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(i: Intent?) {
+        if (i?.getBooleanExtra(Notifier.EXTRA_UPDATE, false) == true) { i.removeExtra(Notifier.EXTRA_UPDATE); if (!Updater.welcome) { Updater.check(applicationContext, true); Updater.open = true }; return }
         val article = i?.getLongExtra(Notifier.EXTRA_ARTICLE, 0L) ?: 0L
         if (article > 0) { i?.removeExtra(Notifier.EXTRA_ARTICLE); model.openArticle(article); return }
         if (i?.action != Intent.ACTION_SEND) return
@@ -117,6 +120,7 @@ private fun Root(m: AppModel) {
         if (bar) MiniPlayer(m)
         }
         PopupSheet()
+        UpdateSheets(m)
         PermissionDialog()
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (m.stack.last() == Screen.Home || m.stack.last() is Screen.Reader) 80.dp else 8.dp))
     }
