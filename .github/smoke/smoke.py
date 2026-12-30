@@ -10,7 +10,13 @@ def nodes():
     for _ in range(4):
         sh("rm -f /sdcard/u.xml; uiautomator dump /sdcard/u.xml")
         x = sh("cat /sdcard/u.xml")
-        try: return [e.attrib for e in ET.fromstring(x[x.index("<?xml"):].strip().encode()).iter("node")]
+        try:
+            out = [e.attrib for e in ET.fromstring(x[x.index("<?xml"):].strip().encode()).iter("node")]
+            wait = [d for d in out if d["text"] == "Wait"]
+            if wait and any("responding" in d["text"] for d in out):   # il launcher dell'emulatore, non l'app
+                print("ANR:", [d["text"] for d in out if "responding" in d["text"]], flush=True)
+                tap_node(wait[0]); time.sleep(3); continue
+            return out
         except Exception: time.sleep(1)
     return []
 def texts(): return [t for d in nodes() for t in (d["text"] or d["content-desc"],) if t]
@@ -37,7 +43,7 @@ def wait_text(rx, wait):
     return False
 def share(t): sh(f"am start -n {PKG}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{t}'"); time.sleep(3)
 
-sh("settings put global hide_error_dialogs 1; input keyevent 82"); time.sleep(20)
+sh("settings put global hide_error_dialogs 1; input keyevent 82"); time.sleep(20); nodes(); sh("am force-stop com.google.android.apps.nexuslauncher")
 def has(t): return any(t in (d["text"], d["content-desc"]) for d in nodes())
 def type_in(label, text):
     f = [d for d in nodes() if d["class"].endswith("EditText")]
