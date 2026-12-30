@@ -130,7 +130,7 @@ def firma(): print("== CAMBIO CHIAVE:", adb("install", "-r", "ruotata.apk").deco
 def longest(): return max((d for d in nodes() if len(d["text"]) > 60 and box(d)[1] > 700 and box(d)[3] < 1900), key=lambda d: len(d["text"]))
 def evidenzia():
     home(); time.sleep(5); tap_node(articles()[0]); time.sleep(8); tap("Highlight"); time.sleep(1); swipe(); shot("evidenzia"); d = longest(); x0, y0, x1, y1 = box(d)
-    sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola"); sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola-nota"); tap("Cancel"); tap("Sentence"); time.sleep(1); sh(f"input tap {x0+200} {y1-40}"); time.sleep(2); shot("frase")
+    sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola"); sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola-nota"); sh("input keyevent 4"); time.sleep(1); tap("Sentence"); time.sleep(1); sh(f"input tap {x0+200} {y1-40}"); time.sleep(2); shot("frase")
     home(); tap("Saved"); tap("Highlights and notes"); time.sleep(2); shot("evidenziazioni")
 def cerca():
     home(); time.sleep(4); tap_node(articles()[0]); time.sleep(8)

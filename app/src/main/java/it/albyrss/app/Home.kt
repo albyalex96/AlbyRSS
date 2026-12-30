@@ -60,6 +60,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
@@ -134,10 +135,13 @@ private fun Modifier.selectableItem(on: Boolean, onClick: () -> Unit) = this.cli
 @Composable
 private fun SearchBar(m: AppModel, exit: () -> Unit) {
     BackHandler { exit() }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Appena aperta si scrive subito; tornando da un articolo la tastiera resta chiusa.
+    LaunchedEffect(Unit) { if (m.query.isEmpty()) focus.requestFocus() }
     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), onClick = exit)
         TextField(
-            m.query, { m.search(it) }, Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(16.dp),
+            m.query, { m.search(it) }, Modifier.weight(1f).focusRequester(focus), singleLine = true, shape = RoundedCornerShape(16.dp),
             placeholder = { Text(stringResource(R.string.search_hint)) },
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = LocalPalette.current.card, unfocusedContainerColor = LocalPalette.current.card,
