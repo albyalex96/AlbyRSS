@@ -60,48 +60,61 @@ def step(name, f):
 def home():
     sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
 
+def swipe(up=True): sh("input swipe 540 1700 540 600 350" if up else "input swipe 540 600 540 1700 350"); time.sleep(1.5)
 # Versione precedente con alcune fonti, poi aggiornamento sopra.
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(12)
-for u in ("https://feeds.bbci.co.uk/news/world/rss.xml", "https://www.ansa.it/sito/ansait_rss.xml", "https://www.theguardian.com/international/rss", "r/italy"):
+for u in ("https://feeds.bbci.co.uk/news/world/rss.xml", "https://www.theguardian.com/international/rss"):
     share(u); tap("Follow"); time.sleep(6); tap("Back")
 print("== AGGIORNAMENTO:", adb("install", "-r", "app.apk").decode().split(), flush=True)
-def swipe(up=True): sh("input swipe 540 1700 540 600 350" if up else "input swipe 540 600 540 1700 350"); time.sleep(1.5)
-def first_article():
-    d = [x for x in nodes() if len(x["text"]) > 35 and int(re.findall(r"\d+", x["bounds"])[1]) > 380]
-    tap_node(d[0]); time.sleep(2)
-def today():
-    home(); time.sleep(6); shot("oggi"); swipe(); before = texts(); shot("oggi-sotto")
-    first_article(); wait_text("^Open web page$|could not be extracted|^Pause$|^Listen$", 45); time.sleep(4); shot("articolo"); swipe(); shot("articolo-sotto")
-    sh("input keyevent 4"); time.sleep(2); after = texts()
-    print("== PUNTO CONSERVATO:", len(set(before) & set(after)), "su", len(set(before)), flush=True)
-def tabs():
-    tap("Sources"); time.sleep(3); shot("fonti"); tap("Listen"); time.sleep(2); shot("ascolta"); tap("Read me the news"); time.sleep(8); shot("ascolto"); tap("Close"); tap("Saved"); time.sleep(1); shot("salvati"); tap("Today")
-def color():
-    """Il selettore da solo, con i log di sistema a ogni passo."""
-    home(); tap("Sources"); tap("Settings"); time.sleep(3)
-    tap("Text"); time.sleep(2); shot("foglio-testo"); sh("input keyevent 4"); time.sleep(2)
-    adb("logcat", "-c"); tap("Color and theme"); time.sleep(3)
-    try: print("== DOPO IL TOCCO:", sh("dumpsys gfxinfo " + PKG + " | grep -E 'Total frames|Janky|99th'"), "\n".join([l for l in adb("logcat", "-d").decode("utf8", "replace").splitlines() if re.search(r" [EF] |albyrss|Compose|SurfaceFlinger", l)][-60:]), flush=True)
-    except Exception as e: print("== LOG NON DISPONIBILI", repr(e), adb("get-state"), flush=True)
-    shot("colore"); print("== CPU:", sh("top -b -n 1 | head -12"), flush=True)
-def settings():
-    home(); tap("Sources"); tap("Settings"); time.sleep(4); shot("impostazioni"); tap("Color and theme"); time.sleep(2); shot("colore")
-    tap("#2F6BFF"); time.sleep(1)
-    w = [d for d in nodes() if d["content-desc"] == "Shade"][0]; a, b, c, e = map(int, re.findall(r"\d+", w["bounds"]))
-    sh(f"input swipe {a+60} {b+60} {c-120} {b+90} 400"); time.sleep(1); shot("colore-trascinato"); tap("#2F6BFF"); tap("Dark"); time.sleep(1); shot("colore-scuro")
-    sh("input keyevent 4"); time.sleep(1); shot("impostazioni-blu-scuro")
-    for n_ in ("Text", "Ready ahead", "Updates", "Backup"): tap(n_); time.sleep(1); shot("foglio-" + n_[:5]); sh("input keyevent 4"); time.sleep(1)
-    tap("Back"); tap("Today"); time.sleep(2); shot("oggi-blu-scuro"); first_article(); time.sleep(8); shot("articolo-blu-scuro")
-def words():
-    home(); tap("Sources"); tap("Follow something new"); time.sleep(1); shot("aggiungi"); tap("Words"); type_in("Word, person or topic", "tennis"); tap("Follow"); time.sleep(5); shot("parola-aggiunta"); tap("Back"); tap("tennis"); time.sleep(3); shot("parola")
-def reddit():
-    home(); tap("Sources"); swipe(); shot("fonti-reddit"); tap("r/italy"); time.sleep(12); shot("reddit"); tap("Sign in"); time.sleep(10); shot("reddit-accesso")
-def styles():
-    home()
-    for s_ in ("Cards", "Compact", "Mosaic"): tap("More options"); tap(s_); time.sleep(2); shot("stile-" + s_)
-for n_, f_ in [("selettore", color), ("oggi", today), ("schede", tabs), ("impostazioni", settings), ("parole", words), ("reddit", reddit), ("stili", styles)]:
+sh(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+def box(d): return list(map(int, re.findall(r"\d+", d["bounds"])))
+def articles(low=380): return [x for x in nodes() if len(x["text"]) > 35 and box(x)[1] > low]
+def media(): return re.findall(r"state=PlaybackState \{state=\w+\(\d\)|description=[^\n]*", sh("dumpsys media_session"))[:2]
+def gesti():
+    home(); time.sleep(10); shot("oggi"); a = articles()[0]; x0, y0, x1, y1 = box(a); y = (y0 + y1) // 2
+    sh(f"input swipe {x0+40} {y} {x0+520} {y} 350 & sleep 0.25; screencap -p /sdcard/g.png; wait"); time.sleep(1.5); shot("scorso-letto")
+    b = articles()[1]; x0, y0, x1, y1 = box(b); y = (y0 + y1) // 2; sh(f"input swipe {x1-40} {y} {max(x1-560, 5)} {y} 350"); time.sleep(1.5); shot("scorso-stella")
+    print("== GESTI stella:", sum(d["content-desc"] in ("Remove star", "Saved") for d in nodes()), flush=True)
+    tap_node(articles()[0]); time.sleep(6); t1 = [d["text"] for d in nodes() if len(d["text"]) > 30][:1]; shot("articolo")
+    sh("input swipe 900 1300 200 1300 250"); time.sleep(6); t2 = [d["text"] for d in nodes() if len(d["text"]) > 30][:1]; shot("articolo-dopo-gesto"); print("== GESTI articolo:", t1, "->", t2, flush=True)
+def salva():
+    sh(f"am start -n {PKG}/.SaveActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://en.wikipedia.org/wiki/RSS'"); time.sleep(2); shot("salva-toast"); time.sleep(28)
+    home(); tap("Saved"); time.sleep(2); shot("salvati"); a = [d for d in nodes() if "RSS" in d["text"]]; tap_node(a[-1]); time.sleep(3); shot("salvato-aperto")
+def social():
+    home(); tap("Sources"); tap("Follow something new"); tap("Community"); time.sleep(1); shot("comunita"); tap("Follow", 1); time.sleep(7); tap("Back"); time.sleep(1); shot("fonti")
+    c = [d for d in nodes() if "caffeitalia" in d["text"].lower() or "feddit" in d["text"].lower()]; tap_node(c[0]); time.sleep(4); shot("comunita-elenco")
+def podcast():
+    home(); share("https://podcasts.files.bbci.co.uk/p02nq0gn.rss"); tap("Follow"); time.sleep(8); tap("Back"); home(); tap("Listen"); time.sleep(3); shot("ascolta")
+    tap("Download episode"); time.sleep(2); shot("scarico")
+    for _ in range(30):
+        if has("Delete download"): break
+        time.sleep(4)
+    shot("scaricato"); print("== FILE:", sh(f"run-as {PKG} ls -la files/podcasts 2>&1; su 0 ls -la /data/data/{PKG}/files/podcasts").strip()[-200:], flush=True)
+    sh("svc wifi disable; svc data disable"); time.sleep(3); tap("Play"); time.sleep(8); print("== PODCAST SENZA RETE:", media(), flush=True); shot("mini")
+    n = [d for d in nodes() if d["content-desc"] == "Playing now"]; tap_node(n[-1]); time.sleep(2); shot("lettore"); tap("Forward 15 seconds"); tap("Forward 15 seconds"); tap("Sleep timer"); time.sleep(1); shot("timer"); tap("30 minutes"); time.sleep(1); shot("lettore-timer")
+    sh("svc wifi enable; svc data enable"); sh("input keyevent 4"); time.sleep(1); tap("Close"); time.sleep(3)
+def rassegna():
+    home(); tap("Sources"); tap("Settings"); time.sleep(3); shot("impostazioni"); tap("Morning briefing"); time.sleep(1); shot("rassegna"); tap("Try it now"); sh("input keyevent 4"); sh("input keyevent 3")
+    for _ in range(16):
+        time.sleep(10)
+        if "briefing" in sh("dumpsys notification --noredact"): break
+    sh("cmd statusbar expand-notifications"); time.sleep(3); shot("rassegna-notifica"); tap("Listen", wait=5) or (tap("Expand", wait=4) and tap("Listen", wait=5)); time.sleep(10); print("== RASSEGNA VOCE:", media(), flush=True); sh("cmd statusbar collapse"); time.sleep(2)
+def regole():
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); tap("Filters and alerts"); tap("New rule"); type_in("Words, separated by commas", "trump, cuba"); tap("Keep only these"); time.sleep(1); shot("tieni-solo")
+    swipe(); tap("All feeds"); time.sleep(1); tap("BBC News"); tap("Save"); time.sleep(3); shot("regole"); home(); tap("Sources"); tap("BBC News"); time.sleep(2); shot("solo-questi")
+    home(); tap("Sources"); e = [d for d in nodes() if d["content-desc"] == "Edit"]; tap_node(e[-1]); time.sleep(1); shot("modifica-fonte")
+def widget():
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("Widget"); time.sleep(4); shot("widget-richiesta"); tap("Add to home screen", wait=5) or tap("Add automatically", wait=3) or tap("Add", wait=3); time.sleep(3); sh("input keyevent 3"); time.sleep(5); shot("widget")
+    if not has("Read me the news"): sh("input swipe 900 1200 100 1200 200"); time.sleep(3); shot("widget-pagina-2")
+def copia():
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("Backup"); time.sleep(1); shot("copia"); tap("Save a full copy"); time.sleep(4); shot("copia-salva"); tap("Save", wait=6) or tap("SAVE", wait=4); time.sleep(4); shot("copia-fatta")
+    print("== COPIA:", sh("ls -la /sdcard/Download/ | grep albyrss").strip(), flush=True)
+    print("== SVUOTO:", sh(f"pm clear {PKG}").strip()); home(); time.sleep(3); shot("vuota"); tap("Sources"); tap("Settings"); time.sleep(3); swipe(); tap("Backup"); tap("Restore from a file"); time.sleep(4)
+    if not has("albyrss-backup.json"): tap("Show roots", wait=5); tap("Downloads", wait=5)
+    shot("scegli-file"); tap("albyrss-backup.json"); time.sleep(8); shot("ripristinata"); home(); time.sleep(4); shot("dopo-ripristino"); tap("Sources"); time.sleep(2); shot("fonti-ripristinate"); tap("Saved"); time.sleep(2); shot("salvati-ripristinati")
+for n_, f_ in [("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
-sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); time.sleep(4); shot("italiano"); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni"); time.sleep(3); shot("italiano-impostazioni")
+sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
 print("== CRASH:", "\n".join(re.findall(r".*(?: E AndroidRuntime|ANR in).*", log)[:60]))
 print("== GECKO:", "\n".join([l for l in log.splitlines() if "reader@" in l or "WebExtension" in l][:20]))

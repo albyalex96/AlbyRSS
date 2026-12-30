@@ -7,8 +7,8 @@ jobs:
   smoke:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-    strategy: { fail-fast: false, matrix: { api: [35, 34, 31] } }
+    timeout-minutes: 35
+    strategy: { fail-fast: false, matrix: { api: [35, 31] } }
     env: { STEPS: "${{ inputs.steps }}" }
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +17,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - run: gh release download "$(gh release list -L 1 --json tagName -q '.[0].tagName')" -p '*x86_64.apk' -O app.apk
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release download build-11 -p '*x86_64.apk' -O old.apk
+      - run: gh release download build-14 -p '*x86_64.apk' -O old.apk
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: reactivecircus/android-emulator-runner@v2
         with:

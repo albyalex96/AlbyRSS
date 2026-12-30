@@ -208,7 +208,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     /** Completa un link salvato con titolo e immagine trovati nella pagina. */
     fun describe(id: Long, title: String, image: String?, summary: String) = writableDatabase.execSQL(
         """UPDATE items SET title = CASE WHEN ? <> '' THEN ? ELSE title END, image = COALESCE(image, ?), summary = ?
-           WHERE id = ? AND feed_id IN (SELECT id FROM feeds WHERE url = '$SAVED_FEED')""", arrayOf(title, title, image, summary, id))
+           WHERE id = ? AND feed_id IN (SELECT id FROM feeds WHERE url = '$SAVED_FEED')""", arrayOf<Any?>(title, title, image, summary, id))
 
     // ---------- Rassegna e puntate scaricate ----------
 
