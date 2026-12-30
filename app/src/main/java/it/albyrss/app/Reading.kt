@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -290,7 +291,13 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             }
         },
         bottomBar = {
-            if (!full) Row(Modifier.fillMaxWidth().background(if (web) MaterialTheme.colorScheme.background else p.card).navigationBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            if (!full) Column(Modifier.fillMaxWidth().background(if (web) MaterialTheme.colorScheme.background else p.card).navigationBarsPadding()) {
+            AnimatedVisibility(marker && !web) {
+                Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp)) {
+                    Segments(listOf(true to stringResource(R.string.mark_word), false to stringResource(R.string.mark_sentence)), m.markWord, m::changeMarkWord)
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 val mine = Audio.track?.id == a.id
                 if (video) Spacer(Modifier.weight(1f)) else Surface(
                     { if (mine) Audio.send(ctx, AudioService.TOGGLE) else listen() }, Modifier.weight(1f).height(56.dp), shape = RoundedCornerShape(20.dp), color = p.deep, contentColor = Color.White,
@@ -309,6 +316,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                 }
                 SquareButton(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next), size = 56.dp, color = p.raised, enabled = next != null) { next?.invoke() }
             }
+            }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -318,10 +326,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             if (web) t?.let { PageProgress(it) }
             else Box(Modifier.fillMaxSize().background(p.card)) {
                 val c = content
-                if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote ->
-                    val old = marks.find { it.quote == quote }
-                    if (old != null) editing = old else store { addNote(a.id, quote, "") }
-                }, { editing = it }) { showWeb() }
+                if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote, place, old -> if (old != null) editing = old else store { addNote(a.id, quote, "", place) } }, { editing = it }) { showWeb() }
             }
         }
     }
@@ -339,24 +344,30 @@ private fun StatusIcons(ink: Color) {
     }
 }
 
-/** Testo con le frasi evidenziate; con l'evidenziatore attivo ogni tocco sceglie una frase. */
+/** Testo con le evidenziazioni; con l'evidenziatore attivo ogni tocco sceglie una parola o una frase. */
 @Composable
-private fun RichText(html: String, marks: List<Note>, marker: Boolean, style: TextStyle, modifier: Modifier, link: TextLinkStyles, open: (String) -> Unit, pick: (String) -> Unit) {
+private fun RichText(html: String, marks: List<Note>, marker: Boolean, style: TextStyle, modifier: Modifier, link: TextLinkStyles, word: Boolean, open: (String) -> Unit, pick: (String, String, Note?) -> Unit) {
     val ink = MaterialTheme.colorScheme.tertiaryContainer
     val s = remember(html, marks, marker, link, ink) {
         val base = AnnotatedString.fromHtml(html, link) { l -> (l as? LinkAnnotation.Url)?.let { open(it.url) } }
         buildAnnotatedString {
             if (marker) { append(base.text); base.spanStyles.forEach { addStyle(it.item, it.start, it.end) } } else append(base)
-            for (n in marks) if (n.quote.isNotEmpty()) {
-                val at = base.text.indexOf(n.quote)
-                if (at >= 0) addStyle(SpanStyle(background = ink, textDecoration = if (n.note.isNotEmpty()) TextDecoration.Underline else null), at, at + n.quote.length)
+            for (n in marks) markRange(base.text, n.quote, n.place)?.let { r ->
+                addStyle(SpanStyle(background = ink, textDecoration = if (n.note.isNotEmpty()) TextDecoration.Underline else null), r.first, r.last + 1)
             }
         }
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
-        s, if (!marker) modifier else modifier.pointerInput(s) {
-            detectTapGestures { p -> layout?.let { l -> sentenceAt(s.text, l.getOffsetForPosition(p)).takeIf { it.isNotEmpty() }?.let(pick) } }
+        s, if (!marker) modifier else modifier.pointerInput(s, word) {
+            detectTapGestures { p ->
+                val at = layout?.getOffsetForPosition(p) ?: return@detectTapGestures
+                val r = (if (word) wordAt(s.text, at) else sentenceRange(s.text, at)) ?: return@detectTapGestures
+                // Un tocco su qualcosa di già segnato apre la sua nota.
+                val old = marks.mapNotNull { n -> markRange(s.text, n.quote, n.place)?.let { n to it } }
+                    .filter { (_, x) -> if (word) r.first in x else x == r }.minByOrNull { it.first.quote.length }?.first
+                pick(s.text.substring(r), placeOf(s.text, r.first), old)
+            }
         }, style = style, onTextLayout = { layout = it },
     )
 }
@@ -414,7 +425,7 @@ fun NoteDialog(n: Note, save: (String) -> Unit, delete: (() -> Unit)?, done: () 
 }
 
 @Composable
-private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String) -> Unit, edit: (Note) -> Unit, openPage: () -> Unit) {
+private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String, String, Note?) -> Unit, edit: (Note) -> Unit, openPage: () -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
     val base = TextStyle(fontSize = m.textSize.sp, lineHeight = (m.textSize * 1.6f).sp, fontFamily = font(m), color = MaterialTheme.colorScheme.onSurface)
     val go = { url: String -> m.open(Screen.Browser(url)) }
@@ -448,14 +459,14 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
                     is Block.Text -> {
                         val mod = Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth()
                         when (b.kind) {
-                            TextKind.H -> RichText(b.html, marks, marker, base.copy(fontSize = (m.textSize + 3).sp, fontWeight = FontWeight.Bold), mod.padding(top = 18.dp, bottom = 8.dp), link, go, pick)
-                            TextKind.LI -> Row(mod.padding(vertical = 4.dp)) { Text("•", Modifier.width(20.dp), style = base); RichText(b.html, marks, marker, base, Modifier, link, go, pick) }
+                            TextKind.H -> RichText(b.html, marks, marker, base.copy(fontSize = (m.textSize + 3).sp, fontWeight = FontWeight.Bold), mod.padding(top = 18.dp, bottom = 8.dp), link, m.markWord, go, pick)
+                            TextKind.LI -> Row(mod.padding(vertical = 4.dp)) { Text("•", Modifier.width(20.dp), style = base); RichText(b.html, marks, marker, base, Modifier, link, m.markWord, go, pick) }
                             TextKind.QUOTE -> Row(mod.height(IntrinsicSize.Min).padding(vertical = 8.dp)) {
                                 Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                                RichText(b.html, marks, marker, base.copy(fontStyle = FontStyle.Italic), Modifier.padding(start = 14.dp), link, go, pick)
+                                RichText(b.html, marks, marker, base.copy(fontStyle = FontStyle.Italic), Modifier.padding(start = 14.dp), link, m.markWord, go, pick)
                             }
-                            TextKind.PRE -> RichText(b.html, marks, marker, base.copy(fontFamily = FontFamily.Monospace, fontSize = (m.textSize - 3).sp), mod.padding(vertical = 8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), link, go, pick)
-                            TextKind.P -> RichText(b.html, marks, marker, base, mod.padding(vertical = 8.dp), link, go, pick)
+                            TextKind.PRE -> RichText(b.html, marks, marker, base.copy(fontFamily = FontFamily.Monospace, fontSize = (m.textSize - 3).sp), mod.padding(vertical = 8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), link, m.markWord, go, pick)
+                            TextKind.P -> RichText(b.html, marks, marker, base, mod.padding(vertical = 8.dp), link, m.markWord, go, pick)
                         }
                     }
                 }

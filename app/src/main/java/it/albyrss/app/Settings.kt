@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FilterAlt
@@ -29,6 +30,11 @@ import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.animateFloatAsState
+import coil.imageLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private enum class Sheet { COLOR, TEXT, READY, SYNC, BACKUP, BRIEFING }
+private enum class Sheet { COLOR, TEXT, READY, SYNC, BACKUP, BRIEFING, SPACE }
 
 @Composable
 fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
@@ -76,8 +82,9 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
         Pair2({ SettingTile(Icons.Outlined.Archive, stringResource(R.string.backup), stringResource(R.string.backup_sub), p.card, p.ink, it) { sheet = Sheet.BACKUP } },
             { SettingTile(Icons.Outlined.Widgets, stringResource(R.string.widget), stringResource(R.string.widget_add), p.card, p.ink, it) { pinWidget(ctx) { m.message = m.str(R.string.widget_manual) } } })
         val update = Updater.release
-        SettingTile(Icons.Outlined.SystemUpdate, stringResource(R.string.app_version), if (update != null) stringResource(R.string.update_available, update.version) else stringResource(R.string.version_n, Updater.version(ctx)),
-            if (update != null) p.accent else p.card, if (update != null) p.onAccent else p.ink, Modifier.fillMaxWidth()) { Updater.open = true; Updater.check(ctx, true) }
+        Pair2({ SettingTile(Icons.Outlined.CleaningServices, stringResource(R.string.space), if (m.keepUnread == 0) stringResource(R.string.keep_all) else stringResource(R.string.keep_days, m.keepUnread), p.card, p.ink, it) { sheet = Sheet.SPACE } },
+            { SettingTile(Icons.Outlined.SystemUpdate, stringResource(R.string.app_version), if (update != null) stringResource(R.string.update_available, update.version) else stringResource(R.string.version_n, Updater.version(ctx)),
+            if (update != null) p.accent else p.card, if (update != null) p.onAccent else p.ink, it) { Updater.open = true; Updater.check(ctx, true) } })
     }
     sheet?.let { s ->
         ModalBottomSheet({ sheet = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -98,6 +105,7 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
                         Options(listOf(0, 15, 60, 180, 720).map { it to syncLabel(it) }, m.syncMinutes, m::changeSync)
                     }
                     Sheet.BRIEFING -> BriefingSheet(m)
+                    Sheet.SPACE -> SpaceSheet(m)
                     Sheet.BACKUP -> BackupSheet(m) { sheet = null }
                 }
             }
@@ -243,6 +251,44 @@ private fun BriefingSheet(m: AppModel) {
         android.app.TimePickerDialog(ctx, { _, h, min -> m.changeBriefing(true, h * 60 + min); ask() }, m.briefingAt / 60, m.briefingAt % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
     }, Modifier.fillMaxWidth().height(54.dp)) { Icon(Icons.Outlined.Schedule, null); Spacer(Modifier.width(10.dp)); Text(time(ctx, m.briefingAt)) }
     TextButton({ ask(); m.tryBriefing() }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.briefing_try)) }
+}
+
+/** Quanto occupano le cose salvate e quando si cancellano da sole. */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
+@Composable
+private fun SpaceSheet(m: AppModel) {
+    val ctx = LocalContext.current; val p = LocalPalette.current; val scope = rememberCoroutineScope()
+    var sizes by remember { mutableStateOf<List<Long>?>(null) }
+    var busy by remember { mutableStateOf<Int?>(null) }
+    suspend fun measure() { sizes = withContext(Dispatchers.IO) {
+        listOf(listOf("", "-wal").sumOf { java.io.File(ctx.getDatabasePath("albyrss.db").path + it).length() },
+            ctx.imageLoader.diskCache?.size ?: 0L, Downloads.dir(ctx).listFiles().orEmpty().sumOf { it.length() })
+    } }
+    LaunchedEffect(Unit) { measure() }
+    SheetTitle(R.string.space)
+    Text(stringResource(R.string.keep_title), style = MaterialTheme.typography.titleMedium)
+    Segments(listOf(7 to "7", 30 to "30", 90 to "90", 0 to stringResource(R.string.keep_never)), m.keepUnread, m::changeKeepUnread)
+    Note(R.string.keep_body)
+    Text(stringResource(R.string.space_used), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.titleMedium)
+    val rows: List<Triple<Int, Int, () -> Unit>> = listOf(
+        Triple(R.string.space_articles, R.string.space_articles_body) { m.store.dropTexts() },
+        Triple(R.string.space_images, R.string.space_images_body) { ctx.imageLoader.diskCache?.clear() },
+        Triple(R.string.space_podcasts, R.string.space_podcasts_body) { m.store.fileMap().keys.forEach { Downloads.remove(ctx, it) } })
+    val most = (sizes?.max() ?: 0L).coerceAtLeast(1L)
+    rows.forEachIndexed { i, (name, body, empty) ->
+        val size = sizes?.get(i) ?: 0L
+        val part by animateFloatAsState(size.toFloat() / most, label = "spazio")
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
+                    Text((if (sizes == null) "" else android.text.format.Formatter.formatShortFileSize(ctx, size) + " · ") + stringResource(body), style = MaterialTheme.typography.bodySmall, color = p.soft)
+                }
+                TextButton({ busy = i; scope.launch { withContext(Dispatchers.IO) { runCatching { empty() } }; measure(); busy = null } }, enabled = busy == null && size > 0) { Text(stringResource(R.string.space_empty)) }
+            }
+            LinearProgressIndicator({ part }, Modifier.fillMaxWidth().height(8.dp), p.accent, p.raised, drawStopIndicator = {})
+        }
+    }
 }
 
 @Composable

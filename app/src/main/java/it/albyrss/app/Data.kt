@@ -51,7 +51,7 @@ enum class OpenMode { AUTO, WEB, PLAIN, FEED }
 /** Regola sulle parole. [feedId] ha la precedenza su [folder]; entrambi null = ovunque. */
 data class Rule(val id: Long, val words: String, val inText: Boolean, val feedId: Long?, val folder: String?, val action: RuleAction)
 
-data class Note(val id: Long, val itemId: Long, val quote: String, val note: String, val articleTitle: String, val feedTitle: String, val link: String)
+data class Note(val id: Long, val itemId: Long, val quote: String, val note: String, val articleTitle: String, val feedTitle: String, val link: String, val place: String = "")
 
 /** Articolo appena arrivato di cui avvisare. */
 data class Alert(val id: Long, val title: String, val feedTitle: String)
@@ -67,7 +67,7 @@ sealed interface Filter {
     data class OfFeed(val id: Long) : Filter
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 4) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 5) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -84,6 +84,13 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         db.execSQL("CREATE INDEX items_date ON items(published DESC)")
         version3(db)
         version4(db)
+        version5(db)
+    }
+
+    private fun version5(db: SQLiteDatabase) {
+        // Testo semplice per la ricerca; NULL = da ricavare.
+        db.execSQL("ALTER TABLE items ADD COLUMN body TEXT")
+        db.execSQL("ALTER TABLE notes ADD COLUMN place TEXT NOT NULL DEFAULT ''")
     }
 
     private fun version4(db: SQLiteDatabase) {
@@ -111,6 +118,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         if (old < 2) db.execSQL("ALTER TABLE items ADD COLUMN tried INTEGER NOT NULL DEFAULT 0")
         if (old < 3) version3(db)
         if (old < 4) version4(db)
+        if (old < 5) version5(db)
     }
 
     private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
@@ -140,9 +148,13 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         var w = where(filter, args) + if (filter == Filter.Starred) "" else " AND i.hidden = 0"
         if (unreadOnly && filter != Filter.Starred && filter != Filter.Audio && query.isBlank()) w += " AND i.read = 0"
         if (query.isNotBlank()) {
-            val q = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            w += " AND (i.title LIKE ? ESCAPE '\\' OR i.summary LIKE ? ESCAPE '\\')"
-            args += q; args += q
+            // Tutte le parole, in qualunque ordine; tra virgolette la frase esatta.
+            val exact = query.trim().removeSurrounding("\"")
+            for (word in if (exact != query.trim()) listOf(exact) else exact.split(Regex("\\s+"))) {
+                fun like(s: String) = "%" + s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                w += " AND (i.body LIKE ? ESCAPE '\\' OR i.title LIKE ? ESCAPE '\\' OR i.summary LIKE ? ESCAPE '\\')"
+                args += like(fold(word)); args += like(word); args += like(word)
+            }
         }
         return articlesWhere(w, args)
     }
@@ -171,10 +183,36 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
 
     // Una riga troppo grande non sarebbe più leggibile (limite di 2 MB di CursorWindow).
     fun saveFull(id: Long, html: String) {
-        if (html.length < 600_000) writableDatabase.execSQL("UPDATE items SET full = ? WHERE id = ?", arrayOf<Any>(html, id))
+        if (html.length < 600_000) { writableDatabase.execSQL("UPDATE items SET full = ?, body = NULL WHERE id = ?", arrayOf<Any>(html, id)); index() }
+    }
+
+    /** Prepara per la ricerca gli articoli nuovi o cambiati. Fuori dal thread principale. */
+    fun index() = synchronized(indexing) {
+        val db = writableDatabase
+        while (true) {
+            val ids = db.rawQuery("SELECT id FROM items WHERE body IS NULL ORDER BY published DESC LIMIT 40", null).use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+            if (ids.isEmpty()) break
+            val texts = ids.map { id ->
+                id to try {
+                    db.rawQuery("SELECT title, summary, coalesce(full, html) FROM items WHERE id = ?", arrayOf("$id")).use { c ->
+                        if (c.moveToFirst()) fold(c.getString(0) + "\n" + c.getString(1) + "\n" + plainText(c.getString(2))) else ""
+                    }
+                } catch (_: Exception) { "" }
+            }
+            db.beginTransaction()
+            try { for ((id, t) in texts) db.execSQL("UPDATE items SET body = ? WHERE id = ?", arrayOf<Any>(t, id)); db.setTransactionSuccessful() } finally { db.endTransaction() }
+        }
+    }
+    private val indexing = Any()
+
+    /** Libera spazio: via i testi completi, tranne quelli con la stella o evidenziati. */
+    fun dropTexts() {
+        writableDatabase.execSQL("UPDATE items SET full = NULL, tried = 0, body = NULL WHERE full IS NOT NULL AND starred = 0 AND id NOT IN (SELECT item_id FROM notes)")
+        index()
+        writableDatabase.execSQL("VACUUM")
     }
     /** Le estensioni sono cambiate: i testi preparati ma non ancora letti vanno rifatti. */
-    fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
+    fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET body = CASE WHEN full IS NULL THEN body END, full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
     fun setLink(id: Long, url: String) = writableDatabase.execSQL("UPDATE items SET link = ? WHERE id = ?", arrayOf<Any>(url, id))
     fun setTried(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 1 WHERE id = ?", arrayOf<Any>(id))
 
@@ -324,12 +362,12 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     // ---------- Evidenziazioni e note ----------
 
     fun notes(itemId: Long? = null): List<Note> = readableDatabase.rawQuery(
-        """SELECT n.id, n.item_id, n.quote, n.note, i.title, f.title, i.link FROM notes n JOIN items i ON i.id = n.item_id JOIN feeds f ON f.id = i.feed_id
+        """SELECT n.id, n.item_id, n.quote, n.note, i.title, f.title, i.link, n.place FROM notes n JOIN items i ON i.id = n.item_id JOIN feeds f ON f.id = i.feed_id
            ${if (itemId != null) "WHERE n.item_id = $itemId" else ""} ORDER BY ${if (itemId != null) "n.id" else "(SELECT MAX(id) FROM notes m WHERE m.item_id = n.item_id) DESC, n.id"}""", null
-    ).use { c -> buildList { while (c.moveToNext()) add(Note(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6))) } }
+    ).use { c -> buildList { while (c.moveToNext()) add(Note(c.getLong(0), c.getLong(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6), c.getString(7))) } }
 
-    fun addNote(itemId: Long, quote: String, note: String) {
-        writableDatabase.insert("notes", null, ContentValues().apply { put("item_id", itemId); put("quote", quote); put("note", note); put("created", System.currentTimeMillis()) })
+    fun addNote(itemId: Long, quote: String, note: String, place: String = "") {
+        writableDatabase.insert("notes", null, ContentValues().apply { put("item_id", itemId); put("quote", quote); put("note", note); put("place", place); put("created", System.currentTimeMillis()) })
     }
     fun setNote(id: Long, note: String) = writableDatabase.execSQL("UPDATE notes SET note = ? WHERE id = ?", arrayOf<Any>(note, id))
     fun deleteNote(id: Long) = writableDatabase.execSQL("DELETE FROM notes WHERE id = ?", arrayOf<Any>(id))
@@ -362,6 +400,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
                 }
                 // Il link di passaggio di Google non deve sostituire quello vero già trovato.
                 if (isGoogleNews(i.link)) v.remove("link")
+                db.execSQL("UPDATE items SET body = NULL WHERE feed_id = ? AND guid = ? AND full IS NULL AND html <> ?", arrayOf<Any>(feedId, i.guid, html))
                 val changed = db.update("items", v, "feed_id = ? AND guid = ?", arrayOf("$feedId", i.guid))
                 if (changed == 0) {
                     v.put("feed_id", feedId); v.put("guid", i.guid); v.put("link", i.link)
@@ -371,6 +410,9 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
             }
             // Si eliminano solo articoli letti, senza stella e spariti dal feed da un mese.
             db.execSQL("DELETE FROM items WHERE feed_id = ? AND read = 1 AND starred = 0 AND seen < ? AND id NOT IN (SELECT item_id FROM notes)", arrayOf<Any>(feedId, now - 30L * 86_400_000))
+            // I non letti scadono dopo i giorni scelti nelle impostazioni (0 = mai).
+            val days = ctx.getSharedPreferences("settings", 0).getInt("keepUnread", 30)
+            if (days > 0) db.execSQL("DELETE FROM items WHERE feed_id = ? AND read = 0 AND starred = 0 AND file IS NULL AND seen < ? AND id NOT IN (SELECT item_id FROM notes)", arrayOf<Any>(feedId, now - days * 86_400_000L))
             db.update("feeds", ContentValues().apply { put("etag", etag); put("modified", modified); putNull("error") }, "id = ?", arrayOf("$feedId"))
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -434,7 +476,7 @@ object Sync {
 
     suspend fun refresh(store: Store, feeds: List<Feed>) = coroutineScope {
         feeds.filter { !it.isReddit }.map { f -> async(Dispatchers.IO) { gate.withPermit { one(store, f) } } }.awaitAll()
-        Unit
+        withContext(Dispatchers.IO) { store.index() }
     }
 
     private fun one(store: Store, f: Feed) {

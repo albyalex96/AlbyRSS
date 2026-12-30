@@ -127,6 +127,18 @@ def aggiorna():
         if ver() != V0: break
     time.sleep(12); print("== VERSIONE dopo:", ver(), flush=True); sh("cmd statusbar expand-notifications"); time.sleep(3); shot("avviso-aggiornata"); tap("Tap to open AlbyRSS again", wait=5); sh("cmd statusbar collapse"); time.sleep(5); shot("novita"); tap("Start reading"); tap("Sources"); time.sleep(2); shot("fonti-dopo-aggiornamento")
 def firma(): print("== CAMBIO CHIAVE:", adb("install", "-r", "ruotata.apk").decode().split(), flush=True); home(); tap("Sources"); time.sleep(2); shot("dopo-cambio-chiave")
+def longest(): return max((d for d in nodes() if len(d["text"]) > 60 and box(d)[1] > 700 and box(d)[3] < 1900), key=lambda d: len(d["text"]))
+def evidenzia():
+    home(); time.sleep(5); tap_node(articles()[0]); time.sleep(8); tap("Highlight"); time.sleep(1); swipe(); shot("evidenzia"); d = longest(); x0, y0, x1, y1 = box(d)
+    sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola"); sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola-nota"); tap("Cancel"); tap("Sentence"); time.sleep(1); sh(f"input tap {x0+200} {y1-40}"); time.sleep(2); shot("frase")
+    home(); tap("Saved"); tap("Highlights and notes"); time.sleep(2); shot("evidenziazioni")
+def cerca():
+    home(); time.sleep(4); tap_node(articles()[0]); time.sleep(8)
+    for _ in range(4): swipe()
+    t = [d["text"] for d in nodes() if len(d["text"]) > 80]; w = [x for x in re.findall(r"[a-z]{6,}", t[-1])][:2]; print("== PAROLE:", w, flush=True)
+    home(); tap("Search"); time.sleep(1); sh("input text '" + "%s".join(reversed(w)) + "'"); time.sleep(4); shot("cerca")
+def spazio():
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); shot("impostazioni-fondo"); tap("Space and cleanup"); time.sleep(3); shot("spazio"); tap("90"); tap("Clear"); time.sleep(5); shot("spazio-svuotato"); sh("input keyevent 4"); time.sleep(1); shot("impostazioni-90")
 V0 = ver()
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -134,7 +146,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

@@ -96,6 +96,21 @@ class FeedsTest {
         assertNull(guessLanguage("1 2 3 4 5 6 7 8 9"))
     }
 
+    @Test fun parolaToccata() {
+        val t = "L’accesso all'app costa 3,5 euro. Don't panic: l'app è già qui, perché no? 日本"
+        fun w(o: String, d: Int = 0) = wordAt(t, t.indexOf(o) + d)?.let { t.substring(it) }
+        assertEquals("accesso", w("accesso", 3)); assertEquals("L", w("L")); assertEquals("all", w("all'")); assertEquals("app", w("app", 1))
+        assertEquals("3,5", w("3,5")); assertEquals("3,5", w("3,5", 2)); assertEquals("Don't", w("Don")); assertEquals("Don't", w("Don", 4)); assertEquals("euro", w("euro", 3)); assertEquals("euro", w("euro", 4))
+        assertEquals("perché", w("perch", 2)); assertNotNull(w("日"))
+        assertNull(wordAt("", 0)); assertNull(wordAt(" . ", 1)); assertEquals(0..0, wordAt("a", 9))
+        // La seconda "app" si ritrova al suo posto, non al posto della prima.
+        val second = t.lastIndexOf("app"); val r = wordAt(t, second)!!
+        assertEquals(r, markRange(t, "app", placeOf(t, r.first))); assertNotEquals(r, markRange(t, "app", ""))
+        assertEquals(0..0, markRange(t, "L", placeOf(t, 0))); assertNull(markRange("altro paragrafo", "app", placeOf(t, r.first)))
+        assertEquals(11..13, sentenceRange("Sì. Forse. Sì.", 12)); assertEquals(0..2, sentenceRange("Sì. Forse. Sì.", 1))
+        assertEquals("perche e' cosi", fold("Perché è' COSÌ"))
+    }
+
     @Test fun frasi() {
         val t = "Prima frase. Seconda frase, più lunga! Terza?"
         assertEquals("Prima frase.", sentenceAt(t, 0))

@@ -11,8 +11,8 @@ import org.json.JSONObject
 object Backup {
     private const val KIND = "albyrss-backup"
     // Impostazioni ammesse, con il tipo atteso: un file altrui non può scrivere altro.
-    private val BOOLS = listOf("unreadOnly", "useExtensions", "serif", "hideDuplicates", "briefing")
-    private val INTS = listOf("style", "theme", "textSize", "syncMinutes", "prefetch", "prefetchCount", "accent", "briefingAt")
+    private val BOOLS = listOf("unreadOnly", "useExtensions", "serif", "hideDuplicates", "briefing", "markWord", "autoUpdate")
+    private val INTS = listOf("style", "theme", "textSize", "syncMinutes", "prefetch", "prefetchCount", "accent", "briefingAt", "keepUnread")
     private val ITEM = listOf("guid", "title", "link", "summary", "html", "full", "image", "author", "published", "read", "starred", "audio", "duration", "position")
 
     private fun Cursor.json(): JSONObject = JSONObject().also { o ->
@@ -36,7 +36,7 @@ object Backup {
             .put("feeds", db.list("SELECT url, title, site, folder, reddit, notify, mode FROM feeds"))
             .put("rules", db.list("SELECT r.words, r.in_text, r.folder, r.action, f.url AS feed FROM rules r LEFT JOIN feeds f ON f.id = r.feed_id"))
             .put("items", db.list("SELECT f.url AS feed, ${ITEM.joinToString { "i.$it AS $it" }} FROM items i JOIN feeds f ON f.id = i.feed_id WHERE $kept"))
-            .put("notes", db.list("SELECT f.url AS feed, i.guid, n.quote, n.note, n.created FROM notes n JOIN items i ON i.id = n.item_id JOIN feeds f ON f.id = i.feed_id"))
+            .put("notes", db.list("SELECT f.url AS feed, i.guid, n.quote, n.note, n.place, n.created FROM notes n JOIN items i ON i.id = n.item_id JOIN feeds f ON f.id = i.feed_id"))
             .put("extensions", JSONArray(Gecko.extensions.map { it.metaData.name ?: it.id })).toString()
     }
 
@@ -69,9 +69,9 @@ object Backup {
             }
             for (n in rows("notes")) {
                 val id = item(feed(n.getString("feed")) ?: continue, n.getString("guid")) ?: continue
-                val quote = n.optString("quote"); val note = n.optString("note")
-                val there = db.rawQuery("SELECT 1 FROM notes WHERE item_id = ? AND quote = ? AND note = ?", arrayOf("$id", quote, note)).use { it.moveToFirst() }
-                if (!there) db.insert("notes", null, ContentValues().apply { put("item_id", id); put("quote", quote); put("note", note); put("created", n.optLong("created")) })
+                val quote = n.optString("quote"); val note = n.optString("note"); val place = n.optString("place")
+                val there = db.rawQuery("SELECT 1 FROM notes WHERE item_id = ? AND quote = ? AND note = ? AND place = ?", arrayOf("$id", quote, note, place)).use { it.moveToFirst() }
+                if (!there) db.insert("notes", null, ContentValues().apply { put("item_id", id); put("quote", quote); put("note", note); put("place", place); put("created", n.optLong("created")) })
             }
             val known = Store.get(ctx).rules().map { listOf(it.words, it.folder, it.feedId, it.action.ordinal) }.toSet()
             for (r in rows("rules")) {

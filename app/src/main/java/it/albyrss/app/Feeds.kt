@@ -404,6 +404,49 @@ fun guessLanguage(text: String): String? {
     return best.key.takeIf { best.value * 12 >= words.size && words.size >= 4 }
 }
 
+/** Testo per la ricerca: minuscolo e senza accenti. */
+fun fold(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase()
+
+/** La parola toccata. "l'accesso" vale due parole, "don't" una sola; numeri come 3,5 restano interi. */
+fun wordAt(text: String, offset: Int): IntRange? {
+    fun part(i: Int) = i in text.indices && (text[i].isLetterOrDigit() || text[i].isSurrogate() || Character.getType(text[i]) == Character.NON_SPACING_MARK.toInt())
+    fun apostrophe(i: Int) = i in text.indices && text[i] in "'’"
+    var at = offset.coerceIn(0, (text.length - 1).coerceAtLeast(0))
+    if (!part(at)) at--
+    if (!part(at)) return null
+    if (Character.isIdeographic(text.codePointAt(at)) || Character.UnicodeBlock.of(text[at]) in setOf(Character.UnicodeBlock.HIRAGANA, Character.UnicodeBlock.KATAKANA, Character.UnicodeBlock.THAI)) {
+        val b = java.text.BreakIterator.getWordInstance(); b.setText(text)
+        val end = b.following(at); return b.previous() until (if (end < 0) text.length else end)
+    }
+    fun start(i: Int): Int { var s = i; while (part(s - 1) || (s >= 2 && text[s - 1] in ".," && text[s].isDigit() && text[s - 2].isDigit())) s--; return s }
+    fun end(i: Int): Int { var e = i; while (part(e + 1) || (e + 2 in text.indices && text[e + 1] in ".," && text[e].isDigit() && text[e + 2].isDigit())) e++; return e }
+    var s = start(at); var e = end(at)
+    val tails = setOf("t", "s", "d", "m", "ll", "re", "ve")
+    if (apostrophe(e + 1) && part(e + 2)) { val f = end(e + 2); if (text.substring(e + 2, f + 1).lowercase() in tails) e = f }
+    else if (apostrophe(s - 1) && part(s - 2) && text.substring(s, e + 1).lowercase() in tails) s = start(s - 2)
+    return s..e
+}
+
+/** Le lettere subito prima di un'evidenziazione: servono a ritrovare quella parola e non un'altra uguale. */
+fun placeOf(text: String, start: Int): String = ("\n" + text).substring((start + 1 - 30).coerceAtLeast(0), start + 1)
+
+/** Dove si trova un'evidenziazione in questo paragrafo; null se è altrove. */
+fun markRange(text: String, quote: String, place: String): IntRange? {
+    if (quote.isEmpty()) return null
+    val at = if (place.isEmpty()) text.indexOf(quote) else ("\n" + text).indexOf(place + quote).let { if (it < 0) -1 else it + place.length - 1 }
+    return if (at < 0) null else at until at + quote.length
+}
+
+fun sentenceRange(text: String, offset: Int): IntRange? {
+    val s = sentenceAt(text, offset)
+    if (s.isEmpty()) return null
+    // Tra frasi identiche quella che contiene il punto toccato.
+    val pos = offset.coerceIn(0, text.length - 1)
+    var at = text.indexOf(s); var best = at
+    while (at in 0..pos) { best = at; at = text.indexOf(s, at + 1) }
+    return best until best + s.length
+}
+
 /** La frase che contiene la posizione toccata. */
 fun sentenceAt(text: String, offset: Int): String {
     if (text.isBlank()) return ""

@@ -55,6 +55,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var prefetch by mutableStateOf(PrefetchMode.entries.getOrElse(prefs.getInt("prefetch", 1)) { PrefetchMode.WIFI }); private set
     var prefetchCount by mutableIntStateOf(prefs.getInt("prefetchCount", 20)); private set
+    /** Giorni dopo i quali i non letti si cancellano; 0 = mai. */
+    var keepUnread by mutableIntStateOf(prefs.getInt("keepUnread", 30)); private set
+    /** L'evidenziatore prende una parola; altrimenti la frase intera. */
+    var markWord by mutableStateOf(prefs.getBoolean("markWord", true)); private set
+    fun changeKeepUnread(v: Int) { keepUnread = v; prefs.edit().putInt("keepUnread", v).apply() }
+    fun changeMarkWord(v: Boolean) { markWord = v; prefs.edit().putBoolean("markWord", v).apply() }
     /** Articolo aperto nella schermata di lettura. */
     var readingIndex: Int? = null
     var visible = false
@@ -68,6 +74,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private var preparing: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) { store.index() }
         load()
         refresh()
         Sync.schedule(app, syncMinutes)
@@ -99,6 +106,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         theme = prefs.getInt("theme", 0); accent = prefs.getInt("accent", DEFAULT_ACCENT); useExtensions = prefs.getBoolean("useExtensions", true)
         serif = prefs.getBoolean("serif", false); textSize = prefs.getInt("textSize", 18).coerceIn(14, 26); hideDuplicates = prefs.getBoolean("hideDuplicates", true)
         prefetch = PrefetchMode.entries.getOrElse(prefs.getInt("prefetch", 1)) { PrefetchMode.WIFI }; prefetchCount = prefs.getInt("prefetchCount", 20)
+        keepUnread = prefs.getInt("keepUnread", 30); markWord = prefs.getBoolean("markWord", true)
         changeSync(prefs.getInt("syncMinutes", 180)); changeBriefing(prefs.getBoolean("briefing", false), prefs.getInt("briefingAt", 450))
     }
 
@@ -111,6 +119,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         loading?.cancel()
         val f = filter; val u = unreadOnly; val q = query
         loading = viewModelScope.launch {
+            if (q.isNotEmpty()) kotlinx.coroutines.delay(200) // mentre si scrive
             val (fs, list) = withContext(Dispatchers.IO) { store.feeds() to store.articles(f, u, q) }
             feeds = fs
             articles.clear(); articles.addAll(list)

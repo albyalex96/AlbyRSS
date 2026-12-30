@@ -1,21 +1,11 @@
 ## Italiano
-La prima versione completa di AlbyRSS.
-
-- Giornali, siti, YouTube, podcast e comunità in un solo elenco
-- Le tue estensioni di Firefox lavorano sugli articoli prima che tu li legga
-- Articoli pronti in anticipo, leggibili anche senza rete
-- Filtri, avvisi, doppioni nascosti, evidenziazioni e note
-- Ascolto ad alta voce, rassegna del mattino e widget
-- Colore a scelta e copia completa dei tuoi dati
-- Aggiornamenti direttamente dall'app
+- Evidenziatore anche sulla singola parola
+- La ricerca guarda dentro tutto il testo, senza badare agli accenti
+- I non letti si cancellano da soli dopo 30 giorni: scegli tu quanti in Impostazioni → Spazio e pulizia
+- Vedi quanto spazio occupano articoli, immagini e podcast, e puoi svuotarlo
 
 ## English
-The first complete version of AlbyRSS.
-
-- Newspapers, websites, YouTube, podcasts and communities in one list
-- Your Firefox extensions work on articles before you read them
-- Articles prepared ahead, readable offline too
-- Filters, alerts, hidden duplicates, highlights and notes
-- Read-aloud, morning briefing and widget
-- Any color you like and a full backup of your data
-- Updates right from the app
+- The highlighter can now mark a single word
+- Search looks inside the whole text and ignores accents
+- Unread articles are deleted after 30 days: choose how many in Settings → Space and cleanup
+- See how much space articles, images and podcasts use, and clear it
