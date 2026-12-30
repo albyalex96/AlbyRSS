@@ -65,7 +65,7 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
             { SettingTile(Icons.Outlined.DownloadDone, stringResource(R.string.ready_ahead), ready, p.tiles[1], p.ink, it) { sheet = Sheet.READY } })
         Pair2({ SettingTile(Icons.Outlined.Sync, stringResource(R.string.updates), stringResource(syncLabel(m.syncMinutes)), p.tiles[2], p.ink, it) { sheet = Sheet.SYNC } },
             { SettingTile(Icons.Outlined.FilterAlt, stringResource(R.string.rules), stringResource(R.string.rules_count, m.rules.size), p.tiles[3], p.ink, it) { m.open(Screen.Rules) } })
-        Pair2({ SettingTile(Icons.Outlined.Extension, stringResource(R.string.extensions), stringResource(R.string.manage), p.tiles[1], p.ink, it) { m.open(Screen.Extensions()) } },
+        Pair2({ SettingTile(Icons.Outlined.Extension, stringResource(R.string.extensions), stringResource(R.string.manage), p.tiles[0], p.ink, it) { m.open(Screen.Extensions()) } },
             { SettingTile(Icons.Outlined.Archive, stringResource(R.string.backup), stringResource(R.string.backup_sub), p.card, p.ink, it) { sheet = Sheet.BACKUP } })
     }
     sheet?.let { s ->

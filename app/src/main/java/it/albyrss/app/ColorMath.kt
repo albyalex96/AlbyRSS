@@ -83,7 +83,11 @@ class Shades(accent: Int, val dark: Boolean) {
     val onAccent = onColor(this.accent, hsl(base, 0.40f * k, 0.10f))
     val primary = readable(accent, if (dark) card else background)
     val deep = if (dark) raised else hsl(base, 0.50f * k, 0.24f)
-    val tiles: List<Int> = listOf(190f to 0.64f, 100f to 0.73f, 36f to 0.71f, 258f to 0.68f)
-        .map { (turn, lum) -> if (dark) toned(h + turn, 0.50f * k, 0.055f) else toned(h + turn, 0.95f * k, lum) }
+    val tiles: List<Int> = listOf(Triple(190f, 0.95f, 0.64f), Triple(100f, 0.55f, 0.73f), Triple(36f, 1f, 0.71f), Triple(258f, 0.95f, 0.68f))
+        .map { (turn, sat, lum) -> // i verdi sembrano sempre più accesi degli altri
+            val hue = ((h + turn) % 360 + 360) % 360
+            val calm = if (hue in 75f..165f) 0.55f else sat
+            if (dark) toned(hue, 0.50f * k, 0.055f) else toned(hue, calm * k, lum)
+        }
     val mark = if (dark) toned(h + 36, 0.75f * k, 0.11f) else toned(h + 36, 1f * k, 0.72f)
 }

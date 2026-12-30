@@ -22,7 +22,12 @@ def nodes():
 def texts(): return [t for d in nodes() for t in (d["text"] or d["content-desc"],) if t]
 def shot(name):
     global n; n += 1
-    open(f"shots/{n:02d}-{name}.png", "wb").write(adb("exec-out", "screencap", "-p"))
+    for t_ in range(4):
+        png = adb("exec-out", "screencap", "-p")
+        if png[:4] == b"\x89PNG": break
+        print("schermata vuota", adb("get-state"), sh("uptime")[:80], flush=True); time.sleep(8)
+    else: print("NIENTE SCHERMATA", name, "\n".join(sh("logcat -d -t 400 *:E").splitlines()[-40:]), flush=True); return
+    open(f"shots/{n:02d}-{name}.png", "wb").write(png)
     im = Image.open(f"shots/{n:02d}-{name}.png").convert("RGB"); im.thumbnail((420, 940)); b = io.BytesIO(); im.save(b, "JPEG", quality=55)
     print(f"@@IMG {n:02d}-{name} " + base64.b64encode(b.getvalue()).decode())
     print(f"== {n:02d}-{name}:", " | ".join(texts())[:1500], flush=True)

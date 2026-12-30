@@ -77,16 +77,17 @@ fun MiniPlayer(m: AppModel, nav: Boolean = true) {
     val ctx = LocalContext.current
     val podcast = t.audio != null
     var drag by remember(t.id) { mutableStateOf<Float?>(null) }
-    Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+    val p = LocalPalette.current
+    Surface(color = p.deep, contentColor = androidx.compose.ui.graphics.Color.White) {
         Column(if (nav) Modifier.navigationBarsPadding() else Modifier) {
-            if (!podcast) LinearProgressIndicator({ if (Audio.duration > 0) Audio.position.toFloat() / Audio.duration else 0f }, Modifier.fillMaxWidth())
+            if (!podcast) LinearProgressIndicator({ if (Audio.duration > 0) Audio.position.toFloat() / Audio.duration else 0f }, Modifier.fillMaxWidth(), color = p.accent, trackColor = p.deep, drawStopIndicator = {})
             Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).clickable { m.openArticle(t.id) }.padding(vertical = 8.dp)) {
                     Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                     val sub = Audio.error?.let { stringResource(it) } ?: if (podcast && Audio.duration > 0) "${clock(Audio.position / 1000)} / ${clock(Audio.duration / 1000)}" else t.source
                     Text(sub, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { m.changeSpeed() }) { Text(Audio.speed.toString().removeSuffix(".0") + "×") }
+                TextButton(onClick = { m.changeSpeed() }) { Text(Audio.speed.toString().removeSuffix(".0") + "×", color = androidx.compose.ui.graphics.Color.White) }
                 IconButton(onClick = { Audio.send(ctx, AudioService.TOGGLE) }) {
                     Icon(if (Audio.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, stringResource(if (Audio.playing) R.string.pause else R.string.play))
                 }
@@ -96,6 +97,7 @@ fun MiniPlayer(m: AppModel, nav: Boolean = true) {
             if (podcast && Audio.duration > 0) Slider(
                 drag ?: Audio.position.toFloat(), { drag = it }, Modifier.padding(horizontal = 16.dp),
                 valueRange = 0f..Audio.duration.toFloat(),
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = p.accent, activeTrackColor = p.accent, inactiveTrackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f)),
                 onValueChangeFinished = { drag?.let { Audio.send(ctx, AudioService.SEEK, it.toInt()) }; drag = null },
             )
         }
