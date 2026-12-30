@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,7 +75,7 @@ import java.util.Locale
 import java.util.zip.ZipFile
 
 @Composable
-private fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> Unit) = Scaffold(
+internal fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> Unit) = Scaffold(
     topBar = {
         TopAppBar(
             title = { Text(stringResource(title), fontWeight = FontWeight.SemiBold) },
@@ -85,7 +86,7 @@ private fun Page(m: AppModel, title: Int, body: @Composable (PaddingValues) -> U
 )
 
 @Composable
-private fun Section(t: Int) = Text(
+internal fun Section(t: Int) = Text(
     stringResource(t), Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
     style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
 )
@@ -106,41 +107,70 @@ private val NEWSPAPERS = listOf(
 
 @Composable
 fun AddScreen(m: AppModel, initial: String) = Page(m, R.string.add_feed) { pad ->
+    var tab by remember { mutableIntStateOf(0) }
     var text by remember { mutableStateOf(initial) }
     var folder by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<Pair<String, String>?>(null) }
-    fun add(url: String, then: () -> Unit = {}) {
-        busy = url; error = null
-        m.add(url, folder) { e -> busy = null; if (e == null) then() else error = url to e }
+    var podcasts by remember { mutableStateOf<List<Sync.Podcast>?>(null) }
+    val scope = rememberCoroutineScope()
+    val finish = { key: String, e: String? -> busy = null; error = e?.let { key to it } }
+    fun add(url: String) { busy = url; error = null; m.add(url, folder) { finish(url, it); if (it == null && url == text) text = "" } }
+    fun main() {
+        val t = text
+        when (tab) {
+            0 -> add(t)
+            1 -> { busy = t; error = null; m.followWords(t, folder) { finish(t, it); if (it == null) text = "" } }
+            else -> {
+                busy = t; error = null
+                scope.launch {
+                    val e = try { podcasts = Sync.searchPodcasts(t); null } catch (e: CancellationException) { throw e } catch (_: Exception) { m.str(R.string.load_error) }
+                    finish(t, e)
+                }
+            }
+        }
     }
+
+    @Composable fun Row1(name: String, detail: String, image: String?, url: String) {
+        val has = m.feeds.any { it.url == url }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            if (image != null) AsyncImage(image, null, Modifier.size(48.dp)) else FeedBadge(name, 32)
+            Column(Modifier.weight(1f)) {
+                Text(name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                error?.takeIf { it.first == url }?.let { Text(it.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            }
+            OutlinedButton(onClick = { add(url) }, enabled = !has && busy == null) {
+                if (busy == url) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text(stringResource(if (has) R.string.following else R.string.follow))
+            }
+        }
+    }
+
     LazyColumn(Modifier.padding(pad).fillMaxSize().imePadding()) {
         item {
             Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.add_hint)) }, singleLine = true)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(R.string.tab_sites, R.string.tab_words, R.string.tab_podcasts).forEachIndexed { i, label ->
+                        FilterChip(tab == i, { tab = i; error = null }, { Text(stringResource(label)) })
+                    }
+                }
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text(stringResource(listOf(R.string.add_hint, R.string.words_hint, R.string.podcast_hint)[tab])) })
                 OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
-                Button(onClick = { add(text) { text = "" } }, Modifier.fillMaxWidth(), enabled = text.isNotBlank() && busy == null) {
-                    if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.follow))
+                Button(onClick = { main() }, Modifier.fillMaxWidth(), enabled = text.isNotBlank() && busy == null) {
+                    if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else Text(stringResource(if (tab == 2) R.string.search else R.string.follow))
                 }
-                error?.takeIf { e -> NEWSPAPERS.none { it.url == e.first } || e.first == text }?.let { Text(it.second, color = MaterialTheme.colorScheme.error) }
-                Text(stringResource(R.string.reddit_note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                error?.takeIf { it.first == text }?.let { Text(it.second, color = MaterialTheme.colorScheme.error) }
+                val note = when (tab) { 0 -> R.string.reddit_note; 1 -> R.string.words_note; else -> null }
+                note?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                if (tab == 2 && podcasts?.isEmpty() == true) Text(stringResource(R.string.podcast_none))
             }
-            Section(R.string.suggested)
+            if (tab == 0) Section(R.string.suggested)
         }
-        items(NEWSPAPERS) { s ->
-            val has = m.feeds.any { it.url == s.url }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                FeedBadge(s.name, 32)
-                Column(Modifier.weight(1f)) {
-                    Text(s.name)
-                    error?.takeIf { it.first == s.url }?.let { Text(it.second, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                }
-                OutlinedButton(onClick = { add(s.url) }, enabled = !has && busy == null) {
-                    if (busy == s.url) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else Text(stringResource(if (has) R.string.following else R.string.follow))
-                }
-            }
-        }
+        if (tab == 0) items(NEWSPAPERS) { s -> Row1(s.name, "", null, s.url) }
+        if (tab == 2) items(podcasts.orEmpty()) { p -> Row1(p.title, p.author, p.image, p.url) }
     }
 }
 
@@ -334,7 +364,7 @@ private fun <T> Choices(title: Int, options: List<Pair<T, Int>>, value: T, set: 
 }
 
 @Composable
-private fun Toggle(title: Int, body: Int?, value: Boolean, set: (Boolean) -> Unit) {
+internal fun Toggle(title: Int, body: Int?, value: Boolean, set: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { set(!value) }.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(title))
@@ -364,6 +394,7 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
             Slider(m.textSize.toFloat(), { m.changeTextSize(Math.round(it)) }, Modifier.weight(1f), valueRange = 14f..26f, steps = 11)
             Text("${m.textSize}")
         }
+        Toggle(R.string.duplicates, R.string.duplicates_body, m.hideDuplicates, m::changeHideDuplicates)
         HorizontalDivider(Modifier.padding(top = 8.dp))
         Action(R.string.opml_import, R.string.opml_import_body) { import.launch(arrayOf("*/*")) }
         Action(R.string.opml_export, null) { export.launch("albyrss.opml") }
@@ -377,7 +408,7 @@ fun SettingsScreen(m: AppModel) = Page(m, R.string.settings) { pad ->
             ) { RadioButton(n == m.prefetchCount, null); Text(stringResource(R.string.n_articles, n)) }
         }
         HorizontalDivider(Modifier.padding(top = 8.dp))
-        Choices(R.string.sync_every, listOf(0 to R.string.sync_never, 1 to R.string.sync_1, 3 to R.string.sync_3, 12 to R.string.sync_12), m.syncHours, m::changeSync)
+        Choices(R.string.sync_every, listOf(0 to R.string.sync_never, 15 to R.string.sync_15, 60 to R.string.sync_1, 180 to R.string.sync_3, 720 to R.string.sync_12), m.syncMinutes, m::changeSync)
         Choices(R.string.theme, listOf(0 to R.string.theme_system, 1 to R.string.theme_light, 2 to R.string.theme_dark), m.theme, m::changeTheme)
     }
 }

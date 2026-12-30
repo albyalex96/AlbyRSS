@@ -20,6 +20,7 @@ import javax.xml.parsers.SAXParserFactory
 data class ParsedItem(
     val guid: String, val title: String, val link: String, val html: String,
     val image: String?, val author: String?, val published: Long?,
+    val audio: String? = null, val duration: Int? = null,
 )
 data class ParsedFeed(val title: String, val site: String?, val items: List<ParsedItem>)
 data class OpmlFeed(val title: String, val url: String, val folder: String)
@@ -144,7 +145,13 @@ private class FeedHandler(val base: String) : DefaultHandler() {
                 if (rel == "alternate") { if (f != null) f.putIfAbsent("link", h) else if (site == null) site = resolveUrl(base, h) }
                 else if (rel == "enclosure" && a.getValue("type").orEmpty().startsWith("image")) f?.putIfAbsent("image", h)
             }
-            "enclosure" -> if (a.getValue("type").orEmpty().startsWith("image")) a.getValue("url")?.let { f?.putIfAbsent("image", it) }
+            "enclosure" -> {
+                val url = a.getValue("url")
+                val type = a.getValue("type").orEmpty()
+                if (url != null && type.startsWith("image")) f?.putIfAbsent("image", url)
+                else if (url != null && (type.startsWith("audio") || url.substringBefore('?').endsWith(".mp3", true))) f?.putIfAbsent("audio", url)
+            }
+            "itunes:image" -> a.getValue("href")?.let { f?.putIfAbsent("image", it) }
             "media:content", "media:thumbnail" -> {
                 val url = a.getValue("url")
                 val type = a.getValue("type").orEmpty()
@@ -192,6 +199,9 @@ private class FeedHandler(val base: String) : DefaultHandler() {
             "updated" -> f.putIfAbsent("date", t)
             "author" -> if (t.isNotEmpty()) f.putIfAbsent("author", t)
             "name" -> if (parent == "author") f["author"] = t
+            "itunes:duration" -> f["duration"] = t
+            "media:description" -> if (t.isNotEmpty()) f.putIfAbsent("summary", esc(t).replace("\n", "<br>"))
+            "news:source" -> if (t.isNotEmpty()) f["author"] = t
             "dc:creator" -> if (t.isNotEmpty()) f["author"] = t
         }
     }
@@ -202,12 +212,13 @@ private class FeedHandler(val base: String) : DefaultHandler() {
         val html = f["content"] ?: f["summary"].orEmpty()
         val title = plainText(f["title"].orEmpty()).ifEmpty { plainText(html).take(90) }
         if (link.isEmpty() && title.isEmpty()) return
-        val abs = if (link.isEmpty()) "" else resolveUrl(site ?: base, link)
+        val abs = if (link.isEmpty()) "" else directLink(resolveUrl(site ?: base, link))
         val img = f["image"] ?: IMG_SRC.find(html)?.groupValues?.get(1)?.let(::unescape)
         items += ParsedItem(
             guid.ifEmpty { abs.ifEmpty { title } }, title, abs, html,
             img?.let { resolveUrl(abs.ifEmpty { base }, it) }?.takeIf { it.startsWith("http") },
             f["author"]?.let(::plainText)?.ifEmpty { null }, f["date"]?.let(::parseDate),
+            f["audio"]?.let { resolveUrl(base, it) }, f["duration"]?.let(::parseDuration),
         )
     }
 }
@@ -224,7 +235,7 @@ fun parseFeed(body: String, url: String): ParsedFeed? {
 }
 
 /** Feed dichiarati in una pagina web. */
-fun discoverFeeds(html: String, base: String): List<String> =
+fun discoverFeeds(html: String, base: String): List<String> = listOfNotNull(channelInPage(html, base)) +
     Regex("<link\\b[^>]*>", RegexOption.IGNORE_CASE).findAll(html).mapNotNull { m ->
         val t = m.value
         if (!Regex("type=[\"']?application/(rss|atom)\\+xml", RegexOption.IGNORE_CASE).containsMatchIn(t)) null
@@ -256,6 +267,94 @@ fun addonLink(input: String): AddonLink? {
     if (host == "chromewebstore.google.com" || host == "chrome.google.com") return AddonLink.Chrome
     if (host == "addons.mozilla.org") Regex("/addon/([^/]+)").find(uri.rawPath.orEmpty())?.let { return AddonLink.Page(it.groupValues[1]) }
     return if (uri.path.orEmpty().endsWith(".xpi", true)) AddonLink.File(url) else null
+}
+
+/** I risultati di Bing Notizie passano da un reindirizzamento che contiene il link vero. */
+fun directLink(url: String): String {
+    if (!Regex("^https?://(www\\.)?bing\\.com/news/apiclick", RegexOption.IGNORE_CASE).containsMatchIn(url)) return url
+    val real = Regex("[?&]url=([^&]+)").find(url)?.groupValues?.get(1) ?: return url
+    return try { java.net.URLDecoder.decode(real, "UTF-8") } catch (_: Exception) { url }
+}
+
+fun parseDuration(s: String): Int? {
+    val p = s.trim().split(':').map { it.toDoubleOrNull()?.toInt() ?: return null }
+    return if (p.size > 3) null else p.fold(0) { acc, v -> acc * 60 + v }
+}
+
+fun isYouTube(url: String) = Regex("^https?://(?:[a-z]+\\.)?(?:youtube\\.com|youtu\\.be)/", RegexOption.IGNORE_CASE).containsMatchIn(url)
+private const val YT_FEED = "https://www.youtube.com/feeds/videos.xml?channel_id="
+
+/** Indirizzo di un canale con l'identificativo in chiaro → feed. */
+fun youtubeFeed(url: String): String? =
+    if (isYouTube(url)) Regex("/channel/(UC[\\w-]{22})").find(url)?.let { YT_FEED + it.groupValues[1] } else null
+
+private fun channelInPage(html: String, base: String): String? =
+    if (!isYouTube(base)) null
+    else (Regex("youtube\\.com/channel/(UC[\\w-]{22})\"").find(html))?.let { YT_FEED + it.groupValues[1] }
+
+// ---------- Parole, doppioni, lingua, frasi ----------
+
+/** Minuscole, senza accenti, solo lettere e cifre separate da uno spazio. */
+fun normalize(s: String): String =
+    java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+/** Vero se nel testo c'è almeno una delle parole o frasi separate da virgola, per intero. */
+fun matchesWords(words: String, text: String): Boolean {
+    val t = " ${normalize(text)} "
+    return words.split(',').map(::normalize).any { it.isNotEmpty() && " $it " in t }
+}
+
+/** Parole significative di un titolo. */
+fun titleKey(title: String): Set<String> =
+    normalize(title).split(' ').filter { it.length > 2 || it.any(Char::isDigit) }.toSet()
+
+/** Stessa notizia: titoli quasi uguali e nessun numero diverso ("Puntata 12" non è "Puntata 13"). */
+fun sameStory(a: Set<String>, b: Set<String>): Boolean {
+    if (a.size < 4 || b.size < 4) return false
+    val common = a.count { it in b }
+    if (common.toDouble() / (a.size + b.size - common) < 0.6) return false
+    return a.filter { w -> w.any(Char::isDigit) }.toSet() == b.filter { w -> w.any(Char::isDigit) }.toSet()
+}
+
+private val COMMON = mapOf(
+    "it" to "il lo la gli le di che non una per con del della sono anche piu nel alla come dei",
+    "en" to "the of and to in is that for it with was on are as by this from have has",
+    "fr" to "le les des et est une dans pour qui sur pas au avec du par plus cette sont",
+    "es" to "el los las de que y en una por con para del se es como mas pero su al",
+    "de" to "der die das und ist nicht mit ein eine den von zu auf im dem fur sich auch",
+).mapValues { it.value.split(' ').toSet() }
+
+fun guessLanguage(text: String): String? {
+    val words = normalize(text.take(4000)).split(' ')
+    val best = COMMON.mapValues { (_, set) -> words.count { it in set } }.maxBy { it.value }
+    return best.key.takeIf { best.value * 12 >= words.size && words.size >= 4 }
+}
+
+/** La frase che contiene la posizione toccata. */
+fun sentenceAt(text: String, offset: Int): String {
+    if (text.isBlank()) return ""
+    val it = java.text.BreakIterator.getSentenceInstance()
+    it.setText(text)
+    val pos = offset.coerceIn(0, text.length - 1)
+    val end = it.following(pos)
+    val start = it.previous()
+    return text.substring(start.coerceAtLeast(0), if (end < 0) text.length else end).trim()
+}
+
+/** Pezzi abbastanza corti per la sintesi vocale, tagliati a fine frase. */
+fun speechChunks(title: String, blocks: List<Block>): List<String> {
+    val out = mutableListOf(title)
+    for (b in blocks) if (b is Block.Text) {
+        val sb = StringBuilder()
+        for (s in plainText(b.html).split(Regex("(?<=[.!?…;:])\\s+"))) for (part in s.chunked(1500)) {
+            if (sb.isNotEmpty() && sb.length + part.length > 600) { out += sb.toString(); sb.setLength(0) }
+            if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(part)
+        }
+        if (sb.isNotEmpty()) out += sb.toString()
+    }
+    return out.filter { it.any(Char::isLetterOrDigit) }
 }
 
 fun plainText(html: String): String = unescape(

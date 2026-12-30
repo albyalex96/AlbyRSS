@@ -30,7 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.FilterAlt
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -58,6 +61,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -171,6 +175,7 @@ private fun Sidebar(m: AppModel, close: () -> Unit) {
             Text("AlbyRSS", Modifier.padding(horizontal = 20.dp, vertical = 12.dp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             SideRow(stringResource(R.string.all_articles), Icons.Outlined.Inbox, news.sumOf { it.unread }, m.filter == Filter.All) { pick(Filter.All) }
             SideRow(stringResource(R.string.starred), Icons.Outlined.StarBorder, 0, m.filter == Filter.Starred) { pick(Filter.Starred) }
+            SideRow(stringResource(R.string.highlights), Icons.Outlined.BorderColor) { close(); m.open(Screen.Highlights) }
             SideRow(stringResource(R.string.add_feed), Icons.Outlined.Add) { close(); m.open(Screen.Add()) }
         }
         for ((folder, list) in groups.toSortedMap(compareBy({ it.isEmpty() }, { it.lowercase() }, { it }))) {
@@ -201,6 +206,7 @@ private fun Sidebar(m: AppModel, close: () -> Unit) {
         }
         item {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SideRow(stringResource(R.string.rules), Icons.Outlined.FilterAlt) { close(); m.open(Screen.Rules) }
             SideRow(stringResource(R.string.extensions), Icons.Outlined.Extension) { close(); m.open(Screen.Extensions()) }
             SideRow(stringResource(R.string.settings), Icons.Outlined.Settings) { close(); m.open(Screen.Settings) }
         }
@@ -254,6 +260,8 @@ private fun FeedRow(f: Feed, selected: Boolean, onClick: () -> Unit, onEdit: () 
 private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
     var title by remember { mutableStateOf(f.title) }
     var folder by remember { mutableStateOf(f.folder) }
+    var notify by remember { mutableStateOf(f.notify) }
+    val ask = rememberNotificationRequest(m)
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
         AlertDialog(
@@ -273,10 +281,13 @@ private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
                 f.error?.let { Text(stringResource(R.string.feed_error, it), color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
                 if (!f.isReddit) OutlinedTextField(folder, { folder = it }, label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
+                if (!f.isReddit) Row(Modifier.fillMaxWidth().clickable { notify = !notify; if (notify) ask() }, verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.notify_feed), Modifier.weight(1f)); Switch(notify, { notify = it; if (it) ask() })
+                }
                 TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.unfollow), color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder); done() }) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder, notify); done() }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = done) { Text(stringResource(R.string.cancel)) } },
     )
 }
@@ -330,8 +341,9 @@ private fun titleColor(a: Article) = if (a.read) MaterialTheme.colorScheme.onSur
 private fun Meta(a: Article, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         if (!a.read) { Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)); Spacer(Modifier.width(7.dp)) }
+        if (a.audio != null) { Icon(Icons.Outlined.Headphones, null, Modifier.size(15.dp), MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(5.dp)) }
         if (a.ready) { Icon(Icons.Outlined.DownloadDone, stringResource(R.string.ready), Modifier.size(15.dp), MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.width(5.dp)) }
-        Text("${a.feedTitle} · ${ago(a.published)}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(listOfNotNull(a.feedTitle, a.duration?.let(::clock), ago(a.published)).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

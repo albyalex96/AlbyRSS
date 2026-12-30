@@ -170,6 +170,8 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
     var canGoBack by mutableStateOf(false); private set
     var fullscreen by mutableStateOf(false); private set
     var crashed by mutableStateOf(false); private set
+    /** Feed dichiarati dalla pagina aperta nel browser. */
+    var feeds by mutableStateOf<List<String>>(emptyList()); private set
     private var closed = false
 
     val session = GeckoSession().also { s ->
@@ -186,7 +188,11 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
             override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) { this@Tab.canGoBack = canGoBack }
             override fun onLocationChange(
                 session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean,
-            ) { this@Tab.url = url.orEmpty() }
+            ) {
+                val u = url.orEmpty()
+                if (u.substringBefore('?').substringBefore('#') != this@Tab.url.substringBefore('?').substringBefore('#')) feeds = emptyList()
+                this@Tab.url = u
+            }
             // Una sola scheda: i link "in nuova finestra" si aprono qui.
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? { session.loadUri(uri); return null }
         }
@@ -198,18 +204,25 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pri
 
     fun load(target: String) {
         url = target
-        if (onArticle == null) { start(target); return }
         Gecko.withReader { ext ->
             if (closed) return@withReader
-            if (ext == null) { onArticle.invoke(null); start(target); return@withReader }
+            if (ext == null) { onArticle?.invoke(null); start(target); return@withReader }
             session.webExtensionController.setMessageDelegate(ext, object : WebExtension.MessageDelegate {
                 override fun onMessage(nativeApp: String, message: Any, sender: WebExtension.MessageSender): GeckoResult<Any>? {
                     val m = message as? JSONObject ?: return null
                     // Solo la pagina principale di questa scheda.
                     if (!sender.isTopLevel || closed) return null
                     when (m.optString("type")) {
-                        "article" -> onArticle.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html")))
-                        "empty" -> onArticle.invoke(null)
+                        // Nel browser normale basta sapere quali feed offre la pagina.
+                        "hello" -> if (onArticle == null) {
+                            val a = m.optJSONArray("feeds")
+                            val page = m.optString("url")
+                            feeds = (listOfNotNull(youtubeFeed(page), youtubeFeed(m.optString("canonical"))) +
+                                (0 until (a?.length() ?: 0)).map { a!!.getString(it) }).filter { it.startsWith("http") }.distinct()
+                            return GeckoResult.fromValue("stop")
+                        }
+                        "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html")))
+                        "empty" -> onArticle?.invoke(null)
                     }
                     return null
                 }

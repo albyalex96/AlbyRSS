@@ -19,6 +19,8 @@ sealed interface Screen {
     data class Add(val text: String = "") : Screen
     data class Extensions(val link: String = "") : Screen
     data object Settings : Screen
+    data object Rules : Screen
+    data object Highlights : Screen
     data class Reader(val index: Int) : Screen
     data class Browser(val url: String) : Screen
 }
@@ -44,7 +46,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var useExtensions by mutableStateOf(prefs.getBoolean("useExtensions", true)); private set
     var serif by mutableStateOf(prefs.getBoolean("serif", false)); private set
     var textSize by mutableIntStateOf(prefs.getInt("textSize", 18)); private set
-    var syncHours by mutableIntStateOf(prefs.getInt("syncHours", 3)); private set
+    var syncMinutes by mutableIntStateOf(prefs.getInt("syncMinutes", prefs.getInt("syncHours", 3) * 60)); private set
 
     var prefetch by mutableStateOf(PrefetchMode.entries.getOrElse(prefs.getInt("prefetch", 1)) { PrefetchMode.WIFI }); private set
     var prefetchCount by mutableIntStateOf(prefs.getInt("prefetchCount", 20)); private set
@@ -59,7 +61,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init {
         load()
         refresh()
-        Sync.schedule(app, syncHours)
+        Sync.schedule(app, syncMinutes)
     }
 
     fun str(id: Int, vararg a: Any): String = getApplication<Application>().getString(id, *a)
@@ -117,7 +119,72 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun changeSerif(v: Boolean) { serif = v; prefs.edit().putBoolean("serif", v).apply() }
     fun changeTextSize(v: Int) { textSize = v; prefs.edit().putInt("textSize", v).apply() }
     fun changeUseExtensions(v: Boolean) { useExtensions = v; prefs.edit().putBoolean("useExtensions", v).apply(); prepare() }
-    fun changeSync(h: Int) { syncHours = h; prefs.edit().putInt("syncHours", h).apply(); Sync.schedule(getApplication(), h) }
+    fun changeSync(v: Int) { syncMinutes = v; prefs.edit().putInt("syncMinutes", v).apply(); Sync.schedule(getApplication(), v) }
+
+    var hideDuplicates by mutableStateOf(prefs.getBoolean("hideDuplicates", true)); private set
+    fun changeHideDuplicates(v: Boolean) { hideDuplicates = v; prefs.edit().putBoolean("hideDuplicates", v).apply(); organizeAgain() }
+
+    // ---------- Regole, note, ascolto ----------
+
+    var rules by mutableStateOf<List<Rule>>(emptyList()); private set
+    var hidden by mutableStateOf(0 to 0); private set
+    var notes by mutableStateOf<List<Note>>(emptyList()); private set
+
+    fun loadRules() = viewModelScope.launch {
+        val (r, h) = withContext(Dispatchers.IO) { store.rules() to store.hiddenCounts() }
+        rules = r; hidden = h
+    }
+    private fun organizeAgain() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { Sync.organize(store, again = true) }
+        loadRules(); load()
+    }
+    fun saveRule(r: Rule) = viewModelScope.launch { withContext(Dispatchers.IO) { store.saveRule(r) }; organizeAgain() }
+    fun deleteRule(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { store.deleteRule(id) }; organizeAgain() }
+
+    fun loadNotes() = viewModelScope.launch { notes = withContext(Dispatchers.IO) { store.notes() } }
+    fun changeNote(id: Long, text: String) = viewModelScope.launch { withContext(Dispatchers.IO) { store.setNote(id, text) }; loadNotes() }
+    fun deleteNote(id: Long) = viewModelScope.launch { withContext(Dispatchers.IO) { store.deleteNote(id) }; loadNotes() }
+
+    /** Apre un articolo anche se non è nell'elenco attuale (da un avviso, una nota o l'ascolto). */
+    fun openArticle(id: Long) {
+        viewModelScope.launch {
+            loading?.join()
+            var i = articles.indexOfFirst { it.id == id }
+            if (i < 0) {
+                articles.add(0, withContext(Dispatchers.IO) { store.article(id) } ?: return@launch)
+                i = 0
+            }
+            // Un solo articolo aperto per volta: gli indici degli altri potrebbero essere cambiati.
+            stack.removeAll { it is Screen.Reader }
+            open(Screen.Reader(i))
+        }
+    }
+
+    private fun track(a: Article) = Track(a.id, a.title, a.feedTitle, a.audio)
+    /** Ascolta l'articolo o la puntata, poi continua con i non letti dello stesso tipo. */
+    fun listen(index: Int) {
+        val first = articles.getOrNull(index) ?: return
+        val rest = articles.drop(index + 1).filter { !it.read && (it.audio != null) == (first.audio != null) && !isYouTube(it.link) }.take(30)
+        Audio.play(getApplication(), (listOf(first) + rest).map(::track))
+    }
+    fun changeSpeed() {
+        val steps = listOf(0.8f, 1f, 1.25f, 1.5f, 2f)
+        Audio.speed = steps.firstOrNull { it > Audio.speed + 0.01f } ?: steps.first()
+        prefs.edit().putFloat("speed", Audio.speed).apply()
+        Audio.send(getApplication(), AudioService.SPEED)
+    }
+
+    fun followWords(words: String, folder: String, done: (String?) -> Unit) = following(done) { Sync.follow(store, words, folder) }
+
+    private fun following(done: (String?) -> Unit, block: suspend () -> String) {
+        viewModelScope.launch {
+            val error = try { message = str(R.string.added, block()); null }
+            catch (e: NeedsBrowser) { message = str(R.string.youtube_open); open(Screen.Browser(e.url)); null }
+            catch (e: Exception) { e.text(getApplication()) }
+            load()
+            done(error)
+        }
+    }
 
     fun refresh() {
         if (refreshing) return
@@ -125,6 +192,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Sync.refresh(store, withContext(Dispatchers.IO) { store.feeds() })
+                withContext(Dispatchers.IO) { Sync.organize(store) }
             } finally { refreshing = false }
             // Mentre si legge un articolo la lista non deve cambiare sotto.
             if (stack.none { it is Screen.Reader }) load() else reloadFeeds()
@@ -146,18 +214,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [done] riceve il testo dell'errore, oppure null se è andata bene. */
-    fun add(input: String, folder: String, done: (String?) -> Unit) {
-        viewModelScope.launch {
-            val error = try {
-                message = str(R.string.added, Sync.add(store, input, folder)); null
-            } catch (e: Exception) { e.text(getApplication()) }
-            load()
-            done(error)
-        }
-    }
+    fun add(input: String, folder: String, done: (String?) -> Unit) = following(done) { Sync.add(store, input, folder) }
 
-    fun edit(id: Long, title: String, folder: String) =
-        viewModelScope.launch { withContext(Dispatchers.IO) { store.editFeed(id, title, folder) }; load() }
+    fun edit(id: Long, title: String, folder: String, notify: Boolean) =
+        viewModelScope.launch { withContext(Dispatchers.IO) { store.editFeed(id, title, folder, notify) }; load() }
 
     fun unfollow(id: Long) {
         viewModelScope.launch {

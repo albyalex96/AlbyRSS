@@ -5,7 +5,10 @@
   const send = (m) => browser.runtime.sendNativeMessage("albyrss", m);
   try {
     // Solo le schede "lettore" rispondono: nel browser normale ci si ferma qui.
-    await send({ type: "hello", url: location.href });
+    const feeds = [...document.querySelectorAll('link[rel~="alternate"][type="application/rss+xml"], link[rel~="alternate"][type="application/atom+xml"]')]
+      .map((l) => l.href).slice(0, 5);
+    const canonical = (document.querySelector('link[rel="canonical"]') || {}).href || "";
+    if (await send({ type: "hello", url: location.href, feeds, canonical }) === "stop") return;
   } catch (e) {
     return;
   }

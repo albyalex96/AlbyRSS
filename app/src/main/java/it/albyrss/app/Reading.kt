@@ -49,6 +49,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.BorderColor
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -108,16 +122,22 @@ fun ReaderScreen(m: AppModel, start: Int) {
     val a = m.articles.getOrNull(index)
     if (a == null) { LaunchedEffect(Unit) { m.back() }; return }
     DisposableEffect(index) { m.readingIndex = index; onDispose { m.readingIndex = null } }
-    key(a.id) { ReaderPage(m, a, if (index < m.articles.lastIndex) ({ index++ }) else null) }
+    key(a.id) { ReaderPage(m, a, { m.listen(index) }, if (index < m.articles.lastIndex) ({ index++ }) else null) }
 }
 
 @Composable
-private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
+private fun ReaderPage(m: AppModel, a: Article, listen: () -> Unit, next: (() -> Unit)?) {
     val ctx = LocalContext.current
     var content by remember { mutableStateOf<Content?>(null) }
     var tab by remember { mutableStateOf<Tab?>(null) }
     var arrived by remember { mutableStateOf<Result<Extracted?>?>(null) }
-    var web by remember { mutableStateOf(false) }
+    val video = isYouTube(a.link)
+    var web by remember { mutableStateOf(video) }
+    var marker by remember { mutableStateOf(false) }
+    var marks by remember { mutableStateOf<List<Note>>(emptyList()) }
+    var editing by remember { mutableStateOf<Note?>(null) }
+    val scope = rememberCoroutineScope()
+    fun store(change: Store.() -> Unit) { scope.launch { marks = withContext(Dispatchers.IO) { m.store.change(); m.store.notes(a.id) } } }
     var attempt by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     val hasLink = a.link.startsWith("http")
@@ -128,7 +148,7 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
     }
 
     DisposableEffect(Unit) { onDispose { tab?.close() } }
-    LaunchedEffect(Unit) { if (!a.read) m.setRead(a.id, true) }
+    LaunchedEffect(Unit) { if (!a.read) m.setRead(a.id, true); if (video) newTab(); store {} }
 
     // 1. testo già elaborato → subito; 2. pagina in sottofondo con le estensioni; 3. testo del feed.
     LaunchedEffect(attempt) {
@@ -139,7 +159,7 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
             content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", false) }
             return@LaunchedEffect
         }
-        if (hasLink && (m.useExtensions || attempt > 0)) {
+        if (hasLink && !video && a.audio == null && (m.useExtensions || attempt > 0)) {
             arrived = null
             newTab()
             var waited = 0
@@ -155,11 +175,15 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
                 }
             }
         }
-        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", hasLink && m.useExtensions) }
+        content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", hasLink && !video && a.audio == null && m.useExtensions) }
     }
 
     val showWeb = { if (tab == null) newTab(); web = true }
-    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else web = false }
+    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (video) m.back() else web = false }
+
+    editing?.let { n ->
+        NoteDialog(n, { t -> store { if (n.id == 0L) addNote(a.id, n.quote, t) else setNote(n.id, t) } }, if (n.id == 0L) null else ({ store { deleteNote(n.id) } })) { editing = null }
+    }
 
     Scaffold(
         topBar = {
@@ -169,11 +193,6 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
                 actions = {
                     if (hasLink) TextButton(onClick = { if (web) web = false else showWeb() }) { Text(stringResource(if (web) R.string.view_text else R.string.view_page)) }
                     if (web) ExtensionMenu()
-                    IconButton(onClick = { m.setStarred(a.id, !a.starred) }) {
-                        Icon(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, stringResource(if (a.starred) R.string.unstar else R.string.star),
-                            tint = if (a.starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    next?.let { IconButton(onClick = it) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next)) } }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.more)) }
                         DropdownMenu(menu, { menu = false }) {
@@ -181,11 +200,22 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
                                 DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ })
                                 DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) })
                             }
+                            DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) })
                             DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() })
                         }
                     }
                 },
             )
+        },
+        bottomBar = {
+            if (!(web && tab?.fullscreen == true)) Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Row(Modifier.fillMaxWidth().navigationBarsPadding().height(56.dp), Arrangement.SpaceEvenly, Alignment.CenterVertically) {
+                    Tool(if (a.starred) Icons.Outlined.Star else Icons.Outlined.StarBorder, if (a.starred) R.string.unstar else R.string.star, a.starred) { m.setStarred(a.id, !a.starred) }
+                    if (!web) Tool(Icons.Outlined.BorderColor, R.string.highlight, marker) { marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip) }
+                    if (!video) Tool(Icons.Outlined.Headphones, R.string.listen, Audio.track?.id == a.id) { if (Audio.track?.id == a.id) Audio.send(ctx, AudioService.TOGGLE) else listen() }
+                    Tool(Icons.AutoMirrored.Outlined.ArrowForward, R.string.next, false, next != null) { next?.invoke() }
+                }
+            }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -195,10 +225,42 @@ private fun ReaderPage(m: AppModel, a: Article, next: (() -> Unit)?) {
             if (web) t?.let { PageProgress(it) }
             else Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 val c = content
-                if (c == null) Preparing(m, a) else ArticleText(m, a, c) { showWeb() }
+                if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote ->
+                    val old = marks.find { it.quote == quote }
+                    if (old != null) editing = old else store { addNote(a.id, quote, "") }
+                }, { editing = it }) { showWeb() }
             }
         }
     }
+}
+
+@Composable
+private fun Tool(icon: ImageVector, label: Int, on: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick, enabled = enabled) {
+        Icon(icon, stringResource(label), tint = if (on) MaterialTheme.colorScheme.primary else if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+/** Testo con le frasi evidenziate; con l'evidenziatore attivo ogni tocco sceglie una frase. */
+@Composable
+private fun RichText(html: String, marks: List<Note>, marker: Boolean, style: TextStyle, modifier: Modifier, link: TextLinkStyles, open: (String) -> Unit, pick: (String) -> Unit) {
+    val ink = MaterialTheme.colorScheme.tertiaryContainer
+    val s = remember(html, marks, marker, link, ink) {
+        val base = AnnotatedString.fromHtml(html, link) { l -> (l as? LinkAnnotation.Url)?.let { open(it.url) } }
+        buildAnnotatedString {
+            if (marker) { append(base.text); base.spanStyles.forEach { addStyle(it.item, it.start, it.end) } } else append(base)
+            for (n in marks) if (n.quote.isNotEmpty()) {
+                val at = base.text.indexOf(n.quote)
+                if (at >= 0) addStyle(SpanStyle(background = ink, textDecoration = if (n.note.isNotEmpty()) TextDecoration.Underline else null), at, at + n.quote.length)
+            }
+        }
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        s, if (!marker) modifier else modifier.pointerInput(s) {
+            detectTapGestures { p -> layout?.let { l -> sentenceAt(s.text, l.getOffsetForPosition(p)).takeIf { it.isNotEmpty() }?.let(pick) } }
+        }, style = style, onTextLayout = { layout = it },
+    )
 }
 
 @Composable
@@ -233,10 +295,28 @@ private fun Preparing(m: AppModel, a: Article) {
 }
 
 @Composable
-private fun ArticleText(m: AppModel, a: Article, c: Content, openPage: () -> Unit) {
+fun NoteDialog(n: Note, save: (String) -> Unit, delete: (() -> Unit)?, done: () -> Unit) {
+    var text by remember { mutableStateOf(n.note) }
+    AlertDialog(
+        onDismissRequest = done,
+        title = { Text(stringResource(R.string.note)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (n.quote.isNotEmpty()) Text(n.quote, maxLines = 6, overflow = TextOverflow.Ellipsis, fontStyle = FontStyle.Italic)
+                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.note)) }, minLines = 2)
+            }
+        },
+        confirmButton = { TextButton(enabled = n.quote.isNotEmpty() || text.isNotBlank(), onClick = { save(text.trim()); done() }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { if (delete != null) TextButton(onClick = { delete(); done() }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } else TextButton(onClick = done) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String) -> Unit, edit: (Note) -> Unit, openPage: () -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
     val base = TextStyle(fontSize = m.textSize.sp, lineHeight = (m.textSize * 1.6f).sp, fontFamily = font(m), color = MaterialTheme.colorScheme.onSurface)
-    SelectionContainer {
+    val go = { url: String -> m.open(Screen.Browser(url)) }
+    val body = @Composable {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 16.dp)) {
@@ -248,25 +328,30 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, openPage: () -> Uni
                     )
                 }
             }
+            marks.find { it.quote.isEmpty() }?.let { n ->
+                item {
+                    Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).clickable { edit(n) }.padding(12.dp)) {
+                        Text(stringResource(R.string.note), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        Text(n.note, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    }
+                }
+            }
             if (a.image != null && c.blocks.none { it is Block.Image }) item { Picture(a.image) }
             if (c.blocks.isEmpty()) item { Text(stringResource(R.string.no_text), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(c.blocks) { b ->
                 when (b) {
                     is Block.Image -> Picture(b.url)
                     is Block.Text -> {
-                        val s = remember(b, link) {
-                            AnnotatedString.fromHtml(b.html, link) { l -> (l as? LinkAnnotation.Url)?.let { m.open(Screen.Browser(it.url)) } }
-                        }
                         val mod = Modifier.widthIn(max = 680.dp).fillMaxWidth()
                         when (b.kind) {
-                            TextKind.H -> Text(s, mod.padding(top = 18.dp, bottom = 8.dp), style = base.copy(fontSize = (m.textSize + 3).sp, fontWeight = FontWeight.Bold))
-                            TextKind.LI -> Row(mod.padding(vertical = 4.dp)) { Text("•", Modifier.width(20.dp), style = base); Text(s, style = base) }
+                            TextKind.H -> RichText(b.html, marks, marker, base.copy(fontSize = (m.textSize + 3).sp, fontWeight = FontWeight.Bold), mod.padding(top = 18.dp, bottom = 8.dp), link, go, pick)
+                            TextKind.LI -> Row(mod.padding(vertical = 4.dp)) { Text("•", Modifier.width(20.dp), style = base); RichText(b.html, marks, marker, base, Modifier, link, go, pick) }
                             TextKind.QUOTE -> Row(mod.height(IntrinsicSize.Min).padding(vertical = 8.dp)) {
                                 Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-                                Text(s, Modifier.padding(start = 14.dp), style = base.copy(fontStyle = FontStyle.Italic))
+                                RichText(b.html, marks, marker, base.copy(fontStyle = FontStyle.Italic), Modifier.padding(start = 14.dp), link, go, pick)
                             }
-                            TextKind.PRE -> Text(s, mod.padding(vertical = 8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), style = base.copy(fontFamily = FontFamily.Monospace, fontSize = (m.textSize - 3).sp))
-                            TextKind.P -> Text(s, mod.padding(vertical = 8.dp), style = base)
+                            TextKind.PRE -> RichText(b.html, marks, marker, base.copy(fontFamily = FontFamily.Monospace, fontSize = (m.textSize - 3).sp), mod.padding(vertical = 8.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp), link, go, pick)
+                            TextKind.P -> RichText(b.html, marks, marker, base, mod.padding(vertical = 8.dp), link, go, pick)
                         }
                     }
                 }
@@ -274,6 +359,8 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, openPage: () -> Uni
             if (a.link.startsWith("http")) item { OutlinedButton(onClick = openPage, Modifier.padding(top = 24.dp)) { Text(stringResource(R.string.open_page)) } }
         }
     }
+    // La selezione normale ruberebbe i tocchi all'evidenziatore.
+    if (marker) body() else SelectionContainer { body() }
 }
 
 @Composable
@@ -311,6 +398,9 @@ fun BrowserScreen(m: AppModel, start: String) {
                 }
             },
             actions = {
+                tab.feeds.firstOrNull()?.takeIf { f -> m.feeds.none { it.url == f } }?.let { f ->
+                    IconButton(onClick = { m.add(f, "") { e -> if (e != null) m.message = e } }) { Icon(Icons.Outlined.Add, stringResource(R.string.follow_page), tint = MaterialTheme.colorScheme.primary) }
+                }
                 ExtensionMenu()
                 IconButton(onClick = { tab.reload() }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
             },

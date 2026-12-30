@@ -75,5 +75,54 @@ class FeedsTest {
         assertNull(addonLink("ciao mondo"))
     }
 
+    @Test fun parole() {
+        assertTrue(matchesWords("calcio, serie a", "Oggi la Serie A riparte"))
+        assertTrue(matchesWords("perche", "Perché no?"))
+        assertFalse(matchesWords("arte", "La partenza"))
+        assertFalse(matchesWords(" , ", "qualunque cosa"))
+    }
+
+    @Test fun doppioni() {
+        fun same(a: String, b: String) = sameStory(titleKey(a), titleKey(b))
+        assertTrue(same("Terremoto in Grecia, scossa di magnitudo 5.8", "Terremoto in Grecia: scossa di magnitudo 5.8 vicino Atene"))
+        assertFalse(same("Il podcast della sera, puntata 12", "Il podcast della sera, puntata 13"))
+        assertFalse(same("Meteo", "Meteo"))
+        assertFalse(same("Il governo approva la manovra di bilancio", "La Juventus vince il derby di Torino"))
+    }
+
+    @Test fun lingua() {
+        assertEquals("it", guessLanguage("Il presidente ha detto che non ci sono novità per la riforma della scuola"))
+        assertEquals("en", guessLanguage("The president said that there is no news for the school reform in the country"))
+        assertNull(guessLanguage("1 2 3 4 5 6 7 8 9"))
+    }
+
+    @Test fun frasi() {
+        val t = "Prima frase. Seconda frase, più lunga! Terza?"
+        assertEquals("Prima frase.", sentenceAt(t, 0))
+        assertEquals("Seconda frase, più lunga!", sentenceAt(t, 20))
+        assertEquals("Terza?", sentenceAt(t, 999))
+        assertEquals(listOf("T", "Uno. Due."), speechChunks("T", listOf(Block.Image("x"), Block.Text("<b>Uno.</b> Due.", TextKind.P))))
+        assertTrue(speechChunks("T", listOf(Block.Text("parola. ".repeat(500), TextKind.P))).all { it.length <= 700 })
+    }
+
+    @Test fun podcastYoutubeBing() {
+        val f = parseFeed("""<rss><channel><title>P</title><item><title>E1</title><guid>a</guid><itunes:duration>1:02:03</itunes:duration>
+            <enclosure url="https://p.it/1.mp3?x=1&y=2" type="audio/mpeg"/><itunes:image href="https://p.it/c.jpg"/></item>
+            <item><title>N</title><link>http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fwww.ansa.it%2fa%3fb%3d1&amp;c=2</link></item></channel></rss>""", "https://p.it/f")!!
+        assertEquals("https://p.it/1.mp3?x=1&y=2", f.items[0].audio)
+        assertEquals(3723, f.items[0].duration)
+        assertEquals("https://p.it/c.jpg", f.items[0].image)
+        assertEquals("https://www.ansa.it/a?b=1", f.items[1].link)
+        val y = parseFeed("""<feed><title>C</title><entry><id>yt:1</id><title>V</title><link rel="alternate" href="https://www.youtube.com/watch?v=1"/>
+            <media:group><media:title>V</media:title><media:thumbnail url="https://i.ytimg.com/1.jpg"/><media:description>Riga 1
+Riga 2</media:description></media:group></entry></feed>""", "https://www.youtube.com/feeds/videos.xml")!!.items.single()
+        assertEquals("https://i.ytimg.com/1.jpg", y.image)
+        assertEquals("Riga 1<br>Riga 2", y.html)
+        val id = "UC" + "a".repeat(22)
+        assertEquals("https://www.youtube.com/feeds/videos.xml?channel_id=$id", youtubeFeed("https://m.youtube.com/channel/$id/videos"))
+        assertEquals("https://www.youtube.com/feeds/videos.xml?channel_id=$id",
+            discoverFeeds("""<link rel="canonical" href="https://www.youtube.com/channel/$id">""", "https://www.youtube.com/@x").single())
+    }
+
     @Test fun codifica() = assertEquals("è", decodeBody("è".toByteArray(Charsets.ISO_8859_1), "text/xml; charset=ISO-8859-1"))
 }
