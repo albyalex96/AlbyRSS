@@ -240,6 +240,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             content = Content(blocks, got.byline, null)
             withContext(Dispatchers.IO) {
                 m.store.saveFull(a.id, got.html)
+                m.store.setPhoto(a.id, got.image, blocks.filterIsInstance<Block.Image>().firstOrNull()?.url)
                 m.store.describe(a.id, got.title, blocks.filterIsInstance<Block.Image>().firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
                 if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
             }

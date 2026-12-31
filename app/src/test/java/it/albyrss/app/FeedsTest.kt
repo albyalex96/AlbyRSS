@@ -98,7 +98,7 @@ class FeedsTest {
 
     @Test fun fotoGrandi() {
         val b = htmlToBlocks("""<img src="/s.jpg" srcset="/a.jpg 204w, /b,c.jpg 1280w, /d.jpg 4000w"><a href="/big.jpg"><img src="/t.jpg"></a><a href="/x.html"><img src="data:x" data-src="/y.jpg"></a>
-            <img src="https://z.it/app/uploads/2026/12/Grok-1-560x350.jpg"><img src="p.gif" width="1">""", "https://z.it/")
+            <img src="https://z.it/app/uploads/2026/12/Grok-1-560x350.jpg"><img src="p.gif" width="1"><img src="/bbcx/grey-placeholder.png">""", "https://z.it/")
         assertEquals(listOf(Block.Image("https://z.it/b,c.jpg", "https://z.it/s.jpg"), Block.Image("https://z.it/big.jpg", "https://z.it/t.jpg"), Block.Image("https://z.it/y.jpg", null),
             Block.Image("https://z.it/app/uploads/2026/12/Grok-1.jpg", "https://z.it/app/uploads/2026/12/Grok-1-560x350.jpg")), b)
         assertEquals("https://w.it/w_120,c_limit/k.jpg", largest("https://w.it/w_120,c_limit/k.jpg 120w")?.first); assertEquals("b", largest("a, b 2x")?.first); assertNull(largest(""))

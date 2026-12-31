@@ -550,12 +550,15 @@ fun sharper(url: String): String? {
     return if (m.groupValues[2].toInt() < 1000) url.replaceRange(m.range, m.groupValues[1] + m.groupValues[3]) else null
 }
 
+/** Riquadri vuoti che i siti mostrano finché la foto vera non arriva. */
+private val EMPTY = Regex("placeholder|/(spacer|blank|pixel|transparent|1x1)\\.(gif|png)", RegexOption.IGNORE_CASE)
+
 private fun picture(tag: String, base: String?, linked: String?): Block.Image? {
     if (attr(tag, "width") == "1" || attr(tag, "height") == "1") return null
     val src = attr(tag, "src")?.takeIf { it.isNotBlank() && !it.startsWith("data:") } ?: attr(tag, "data-src")
     val set = listOfNotNull(attr(tag, "srcset"), attr(tag, "data-srcset")).joinToString(", ").takeIf { it.isNotBlank() }?.let { largest(it) }?.first
     val best = (linked?.takeIf { Regex("\\.(jpe?g|png|webp)$", RegexOption.IGNORE_CASE).containsMatchIn(it.substringBefore('?')) } ?: set ?: src)?.let { resolveUrl(base, it) } ?: return null
-    if (!best.startsWith("http")) return null
+    if (!best.startsWith("http") || EMPTY.containsMatchIn(best)) return null
     val plain = src?.let { resolveUrl(base, it) }?.takeIf { it.startsWith("http") }
     val big = sharper(best)
     return Block.Image(big ?: best, if (big != null) best else plain?.takeIf { it != best })
