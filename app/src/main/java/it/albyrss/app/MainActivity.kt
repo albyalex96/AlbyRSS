@@ -92,6 +92,12 @@ private fun Root(m: AppModel) {
     LaunchedEffect(Gecko.changes) { if (Gecko.changes > 0) m.load() }
     BackHandler(enabled = m.stack.size > 1) { m.back() }
     val saved = rememberSaveableStateHolder()
+    val kept = remember { mutableSetOf<String>() }
+    LaunchedEffect(m.stack.size, m.stack.last()) {
+        val now = m.stack.mapIndexed { i, s -> "${i + 1} $s" }.toSet()
+        (kept - now).forEach { saved.removeState(it); kept -= it }
+        kept += now.filter { " Reader(" in it || " Link(" in it }
+    }
     val bar = Audio.track != null && m.stack.last() != Screen.Home
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -103,7 +109,7 @@ private fun Root(m: AppModel) {
                 val way = if (targetState.first >= initialState.first) 1 else -1
                 (slideInHorizontally(tween(240)) { it / 5 * way } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(240)) { -it / 8 * way } + fadeOut(tween(140)))
             }, label = "schermata",
-        ) { (_, top) ->
+        ) { (depth, top) ->
             when (top) {
                 Screen.Home -> saved.SaveableStateProvider("home") { HomeScreen(m) }   // conserva il punto dell'elenco
                 is Screen.Add -> AddScreen(m, top.text, top.podcasts)
@@ -112,7 +118,9 @@ private fun Root(m: AppModel) {
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Rules -> RulesScreen(m)
                 Screen.Highlights -> HighlightsScreen(m)
-                is Screen.Reader -> ReaderScreen(m, top.index)
+                // Tornando da un link si ritrova l'articolo nel punto in cui lo si era lasciato.
+                is Screen.Reader -> saved.SaveableStateProvider("$depth $top") { ReaderScreen(m, top.index) }
+                is Screen.Link -> saved.SaveableStateProvider("$depth $top") { LinkScreen(m, top.id) }
                 is Screen.Browser -> BrowserScreen(m, top.url)
             }
         }
@@ -122,6 +130,6 @@ private fun Root(m: AppModel) {
         PopupSheet()
         UpdateSheets(m)
         PermissionDialog()
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (m.stack.last() == Screen.Home || m.stack.last() is Screen.Reader) 80.dp else 8.dp))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (m.stack.last() == Screen.Home || m.stack.last() is Screen.Reader || m.stack.last() is Screen.Link) 80.dp else 8.dp))
     }
 }

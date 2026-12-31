@@ -256,6 +256,16 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         })
     }
 
+    /** Pagina aperta da un link: l'articolo se c'è già, altrimenti una voce provvisoria tolta al prossimo avvio. True = provvisoria. */
+    fun linked(url: String): Pair<Long, Boolean> {
+        val db = writableDatabase; val plain = url.substringBefore('#')
+        db.rawQuery("SELECT i.id FROM items i JOIN feeds f ON f.id = i.feed_id WHERE f.url <> '$SAVED_FEED' AND i.audio IS NULL AND i.link IN (?, ?) LIMIT 1", arrayOf(url, plain)).use { if (it.moveToFirst()) return it.getLong(0) to false }
+        db.rawQuery("SELECT i.id FROM items i JOIN feeds f ON f.id = i.feed_id WHERE f.url = '$SAVED_FEED' AND i.guid = ?", arrayOf(plain)).use { if (it.moveToFirst()) return it.getLong(0) to true }
+        val id = saveLink(plain, plain.substringAfter("://").substringBefore('/').removePrefix("www."))
+        db.execSQL("UPDATE items SET starred = 0, read = 1 WHERE id = ?", arrayOf<Any>(id))
+        return id to true
+    }
+
     /** Completa un link salvato con titolo e immagine trovati nella pagina. */
     fun describe(id: Long, title: String, image: String?, summary: String) = writableDatabase.execSQL(
         """UPDATE items SET title = CASE WHEN ? <> '' THEN ? ELSE title END, image = COALESCE(image, ?), summary = ?

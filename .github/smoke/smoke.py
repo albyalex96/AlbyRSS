@@ -184,6 +184,30 @@ def foto():
     tap("Save"); time.sleep(3); shot("foto-salvata")
     print("== GALLERIA:", sh("content query --uri content://media/external/images/media --projection _display_name:relative_path:width:height:is_pending"), flush=True); tap("Close"); time.sleep(1); shot("dopo-foto")
     sh("cmd uimode night yes"); time.sleep(3); home(); time.sleep(3); shot("oggi-scuro"); tap_node(articles()[1]); time.sleep(8); shot("articolo-scuro"); swipe(); swipe(); shot("articolo-scuro-scorso"); sh("cmd uimode night no")
+def rosso():
+    import subprocess, io
+    try: from PIL import Image
+    except ImportError: subprocess.run("pip install -q pillow --break-system-packages || pip install -q pillow", shell=True); from PIL import Image
+    im = Image.open(io.BytesIO(adb("exec-out", "screencap", "-p"))).convert("RGB"); w, h = im.size; rows = {}
+    for y in range(int(h*.2), int(h*.86), 3):
+        for x in range(50, w-60, 3):
+            r, g, b = im.getpixel((x, y))
+            if r > 165 and g < 95 and b < 70: rows.setdefault(y//14, []).append((x, y))
+    good = [v for v in rows.values() if len(v) > 12 and max(x for x, _ in v) - min(x for x, _ in v) < 900]
+    if not good: return None
+    v = sorted(good[0]); return v[len(v)//4]
+def link():
+    home(); time.sleep(30); n = 0
+    for k in range(6):
+        a = articles(); tap_node(a[k % len(a)]); time.sleep(7)
+        for _ in range(9):
+            at = rosso()
+            if at: break
+            swipe()
+        if at:
+            n += 1; shot(f"prima-{n}"); sh(f"input tap {at[0]} {at[1]}"); time.sleep(14); shot(f"link-{n}"); sh("input keyevent 4"); time.sleep(4); shot(f"ritorno-{n}")
+        home(); time.sleep(3); swipe()
+        if n == 3: break
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -191,7 +215,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

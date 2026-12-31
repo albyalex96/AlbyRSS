@@ -2,6 +2,7 @@
 
 package it.albyrss.app
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -164,7 +165,7 @@ private class Content(val blocks: List<Block>, val byline: String, val warning: 
 /** Un articolo alla volta; scorrendo di lato si passa al successivo o al precedente. */
 @Composable
 fun ReaderScreen(m: AppModel, start: Int) {
-    var index by remember { mutableIntStateOf(start) }
+    var index by rememberSaveable { mutableIntStateOf(start) }
     var way by remember { mutableIntStateOf(1) }
     var web by remember { mutableStateOf(false) }
     if (m.articles.getOrNull(index) == null) { LaunchedEffect(Unit) { m.back() }; return }
@@ -193,8 +194,17 @@ fun ReaderScreen(m: AppModel, start: Int) {
     }
 }
 
+/** Pagina aperta da un link nel testo di un articolo. */
 @Composable
-private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen: () -> Unit, next: (() -> Unit)?) {
+fun LinkScreen(m: AppModel, id: Long) {
+    val a = m.linked[id]
+    if (a == null) { LaunchedEffect(Unit) { m.back() }; return }
+    StatusIcons(LocalPalette.current.ink)
+    ReaderPage(m, a, {}, { m.listenLink(id) }, null, linked = true)
+}
+
+@Composable
+private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen: () -> Unit, next: (() -> Unit)?, linked: Boolean = false) {
     val ctx = LocalContext.current
     var content by remember { mutableStateOf<Content?>(null) }
     var tab by remember { mutableStateOf<Tab?>(null) }
@@ -211,6 +221,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
     val scope = rememberCoroutineScope()
     fun store(change: Store.() -> Unit) { scope.launch { marks = withContext(Dispatchers.IO) { m.store.change(); m.store.notes(a.id) } } }
     var attempt by remember { mutableIntStateOf(0) }
+    var onlyWeb by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val hasLink = a.link.startsWith("http")
 
@@ -236,7 +247,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
         suspend fun use(got: Extracted): Boolean {
             val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
             wall = got.wall || cookieWall(blocks)
-            if (wall || !goodEnough(blocks, feedHtml)) return false
+            if (wall || !goodEnough(blocks, feedHtml) || linked && blocks.sumOf { if (it is Block.Text) it.html.length else 0 } < 200) return false
             content = Content(blocks, got.byline, null)
             withContext(Dispatchers.IO) {
                 m.store.saveFull(a.id, got.html)
@@ -248,7 +259,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             return true
         }
         var page: String? = null
-        if (extract && (m.useExtensions || attempt > 0) || attempt > 0 && hasLink && !video) {
+        if (extract && (m.useExtensions || attempt > 0 || linked) || attempt > 0 && hasLink && !video) {
             arrived = null
             newTab()
             var waited = 0
@@ -262,6 +273,8 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             if (got != null && use(got)) return@LaunchedEffect
         }
         content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", if (wall) R.string.cookie_wall else if (extract && m.useExtensions) R.string.fallback else null) }
+        // Il link porta a qualcosa che non è un articolo: si vede direttamente la pagina.
+        if (linked && !wall && content?.blocks.isNullOrEmpty()) { onlyWeb = true; if (tab == null) newTab(); web = true }
         // Appena si risponde alla richiesta sui cookie nella pagina web, l'articolo si apre da solo.
         while (wall) {
             arrived = null
@@ -276,7 +289,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
     }
 
     val showWeb = { if (tab == null) newTab(); web = true }
-    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (webFirst) m.back() else web = false }
+    BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (webFirst || onlyWeb) m.back() else web = false }
 
     editing?.let { n ->
         NoteDialog(n, { t -> store { if (n.id == 0L) addNote(a.id, n.quote, t) else setNote(n.id, t) } }, if (n.id == 0L) null else ({ store { deleteNote(n.id) } })) { editing = null }
@@ -311,7 +324,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                             DropdownMenuItem({ Text(stringResource(R.string.share)) }, { menu = false; share(ctx, a.title, a.link) }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
                         }
                         DropdownMenuItem({ Text(stringResource(R.string.article_note)) }, { menu = false; editing = marks.find { it.quote.isEmpty() } ?: Note(0, a.id, "", "", a.title, a.feedTitle, a.link) }, leadingIcon = { Icon(Icons.AutoMirrored.Outlined.StickyNote2, null) })
-                        DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) })
+                        if (!linked) DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) })
                     }
                 }
             }
@@ -346,7 +359,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                 Surface({ m.setStarred(a.id, !a.starred) }, Modifier.size(56.dp).semantics { contentDescription = starLabel }, shape = RoundedCornerShape(16.dp), color = if (a.starred) p.accent else p.raised) {
                     Box(contentAlignment = Alignment.Center) { StarIcon(a.starred, Modifier.size(22.dp), if (a.starred) p.onAccent else p.ink) }
                 }
-                SquareButton(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next), size = 56.dp, color = p.raised, enabled = next != null) { next?.invoke() }
+                if (!linked) SquareButton(Icons.AutoMirrored.Outlined.ArrowForward, stringResource(R.string.next), size = 56.dp, color = p.raised, enabled = next != null) { next?.invoke() }
             }
             }
         },
@@ -421,7 +434,7 @@ private fun Header(m: AppModel, a: Article, byline: String) {
             Text(a.feedTitle, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         }
         Text(a.title, style = MaterialTheme.typography.displaySmall.copy(fontSize = (m.textSize + 13).sp, lineHeight = (m.textSize + 17).sp, letterSpacing = (-0.6).sp), color = p.ink)
-        Text(listOf(byline.ifBlank { a.author.orEmpty() }, ago(a.published)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = p.soft)
+        Text(listOf(byline.ifBlank { a.author.orEmpty() }, if (a.published > 0) ago(a.published) else "").filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = p.soft)
     }
 }
 
@@ -460,7 +473,7 @@ fun NoteDialog(n: Note, save: (String) -> Unit, delete: (() -> Unit)?, done: () 
 private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String, String, Note?) -> Unit, edit: (Note) -> Unit, onProgress: (Float) -> Unit, zoom: (List<Block.Image>, Int) -> Unit, openPage: () -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
     val base = TextStyle(fontSize = m.textSize.sp, lineHeight = (m.textSize * 1.6f).sp, fontFamily = font(m), color = MaterialTheme.colorScheme.onSurface)
-    val go = { url: String -> m.open(Screen.Browser(url)) }
+    val go = { url: String -> m.openLink(url, a) }
     val state = rememberLazyListState()
     LaunchedEffect(state) {
         snapshotFlow {

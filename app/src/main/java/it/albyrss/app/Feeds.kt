@@ -404,6 +404,17 @@ fun samePage(a: String, b: String): Boolean {
     return key(a) == key(b)
 }
 
+/** Un link dentro un articolo che si può leggere come testo; video, social, file e pagine iniziali vanno nel browser. */
+fun readable(url: String): Boolean {
+    val m = Regex("^https?://([^/?#]+)([^?#]*)", RegexOption.IGNORE_CASE).find(url) ?: return false
+    val host = m.groupValues[1].lowercase().removePrefix("www.").removePrefix("m."); val path = m.groupValues[2].trimEnd('/')
+    if (path.isEmpty() || isYouTube(url) || addonLink(url) != null) return false
+    if (Regex("\\.(pdf|zip|apk|xpi|jpe?g|png|gif|webp|svg|mp3|mp4|m3u8|docx?|xlsx?|pptx?|xml|rss)$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return false
+    return APPS.none { host == it || host.endsWith(".$it") }
+}
+private val APPS = listOf("reddit.com", "redd.it", "x.com", "twitter.com", "t.co", "facebook.com", "fb.com", "instagram.com", "threads.net", "threads.com", "tiktok.com", "t.me", "wa.me", "whatsapp.com",
+    "linkedin.com", "pinterest.com", "spotify.com", "twitch.tv", "vimeo.com", "play.google.com", "apps.apple.com", "maps.google.com", "maps.app.goo.gl", "amazon.it", "amazon.com", "amzn.to")
+
 fun guessLanguage(text: String): String? {
     val words = normalize(text.take(4000)).split(' ')
     val best = COMMON.mapValues { (_, set) -> words.count { it in set } }.maxBy { it.value }

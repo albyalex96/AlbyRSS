@@ -106,6 +106,13 @@ class FeedsTest {
         assertNull(sharper("https://z.it/uploads/a-1920x1080.jpg"))
     }
 
+    @Test fun linkDaLeggere() {
+        for (u in listOf("https://www.ansa.it/a/b.html", "http://blog.it/2026/post?x=1")) assertTrue(u, readable(u))
+        for (u in listOf("https://www.ansa.it/", "https://ansa.it?x=1", "https://youtu.be/abc", "https://old.reddit.com/r/italy/", "https://x.com/a/status/1", "https://z.it/doc.PDF?dl=1", "mailto:a@b.it", "#nota",
+            "https://addons.mozilla.org/it/firefox/addon/ublock-origin/")) assertFalse(u, readable(u))
+        assertTrue(readable("https://netflix.com/notizia"))
+    }
+
     @Test fun stessaPagina() {
         assertTrue(samePage("https://www.ansa.it/a/b.html?x=1#c", "http://ansa.it/a/b.html")); assertTrue(samePage("https://x.it/a/", "https://x.it/a"))
         assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))

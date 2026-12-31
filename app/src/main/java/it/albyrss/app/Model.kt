@@ -1,5 +1,6 @@
 package it.albyrss.app
 
+import androidx.compose.runtime.mutableStateMapOf
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -24,6 +25,8 @@ sealed interface Screen {
     data object Highlights : Screen
     data class Reader(val index: Int) : Screen
     data class Browser(val url: String) : Screen
+    /** Pagina aperta da un link dentro un articolo, letta come testo. */
+    data class Link(val id: Long) : Screen
 }
 
 enum class ListStyle { MAGAZINE, CARDS, COMPACT }
@@ -154,6 +157,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val photo = withContext(Dispatchers.IO) { store.photo(id) }
             val i = articles.indexOfFirst { it.id == id }
             if (i >= 0) articles[i] = articles[i].copy(ready = true, image = photo)
+            linked[id]?.let { old -> withContext(Dispatchers.IO) { store.article(id) }?.let { linked[id] = old.copy(title = it.title, image = photo, ready = true) } }
         }
     }
     fun changePrefetch(v: PrefetchMode) { prefetch = v; prefs.edit().putInt("prefetch", v.ordinal).apply(); prepare() }
@@ -227,6 +231,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Pagine aperte dai link, per id. */
+    val linked = mutableStateMapOf<Long, Article>()
+
+    private fun page(a: Article, temporary: Boolean, plain: Boolean) = a.copy(
+        feedTitle = if (temporary) a.link.substringAfter("://").substringBefore('/').removePrefix("www.") else a.feedTitle,
+        published = if (temporary) 0 else a.published, mode = if (plain) OpenMode.PLAIN else if (a.mode == OpenMode.WEB) a.mode else OpenMode.AUTO)
+
+    /** Un link toccato nel testo si apre qui dentro come articolo; il resto nel browser interno. */
+    fun openLink(url: String, from: Article) {
+        if (!readable(url) || samePage(url, from.link)) { open(Screen.Browser(url)); return }
+        viewModelScope.launch {
+            val (a, temporary) = withContext(Dispatchers.IO) { store.linked(url).let { (id, t) -> store.article(id) to t } }
+            if (a == null) { open(Screen.Browser(url)); return@launch }
+            linked[a.id] = page(a, temporary, from.mode == OpenMode.PLAIN)
+            open(Screen.Link(a.id))
+        }
+    }
+    fun listenLink(id: Long) { linked[id]?.let { Audio.play(getApplication(), listOf(track(it))) } }
+
     private fun track(a: Article) = Track(a.id, a.title, a.feedTitle, a.audio, a.image)
     /** Ascolta l'articolo o la puntata, poi continua con i non letti dello stesso tipo. */
     fun listen(index: Int) {
@@ -270,6 +293,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun change(id: Long, f: (Article) -> Article, save: () -> Unit) {
         val i = articles.indexOfFirst { it.id == id }
         if (i >= 0) articles[i] = f(articles[i])
+        linked[id]?.let { linked[id] = f(it) }
         viewModelScope.launch { withContext(Dispatchers.IO) { save() }; reloadFeeds(); Widget.refresh(getApplication()) }
     }
 
