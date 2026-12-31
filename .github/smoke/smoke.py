@@ -1,3 +1,4 @@
+import urllib.request
 """Prova dal vivo: segue un giornale, installa un'estensione, legge un articolo. Salva le schermate."""
 import base64, io, re, subprocess, sys, time, xml.etree.ElementTree as ET, os
 from PIL import Image
@@ -139,6 +140,22 @@ def cerca():
     home(); tap("Search"); time.sleep(1); sh("input text '" + "%s".join(reversed(w)) + "'"); time.sleep(4); shot("cerca")
 def spazio():
     home(); tap("Sources"); tap("Settings"); time.sleep(2); swipe(); shot("impostazioni-fondo"); tap("Space and cleanup"); time.sleep(3); shot("spazio"); tap("90"); tap("Clear"); time.sleep(5); shot("spazio-svuotato"); sh("input keyevent 4"); time.sleep(1); shot("impostazioni-90")
+def ansa():
+    import html
+    try:
+        f = urllib.request.urlopen(urllib.request.Request("https://www.ansa.it/sito/ansait_rss.xml", headers={"User-Agent": "Mozilla/5.0 (Android 13; Mobile; rv:148.0) Gecko/148.0 Firefox/148.0"}), timeout=20).read().decode("utf-8", "replace")
+        u = re.findall(r"<link>(https?://[^<]+\.html)</link>", f)[0]; print("== ANSA", u, flush=True)
+        h = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (Android 13; Mobile; rv:148.0) Gecko/148.0 Firefox/148.0"}), timeout=20).read().decode("utf-8", "replace")
+        print("== SCRIPT", re.findall(r'<script[^>]+src="([^"]*(?:cookie|consent|privacy|iubenda|cmp|didomi|onetrust|paywall|pp-)[^"]*)"', h, re.I)[:8], flush=True)
+        for m in list(re.finditer(r"(?i)consentless|accetta|iubenda|cookie", h))[:14]: print("== HTML", re.sub(r"\s+", " ", h[max(0, m.start()-160):m.end()+160]), flush=True)
+    except Exception as e: print("== ANSA errore", repr(e)[:200], flush=True)
+    home(); share("https://www.ansa.it/sito/ansait_rss.xml"); tap("Follow", wait=8); time.sleep(5); home(); tap("Sources"); time.sleep(2); swipe(); shot("ansa-fonti")
+    ds = [d for d in nodes() if "ansa" in d["text"].lower()]; tap_node(ds[0]); time.sleep(4); shot("ansa-elenco"); tap_node(articles()[0]); time.sleep(16); shot("ansa-testo-1")
+    if not tap("Web page", wait=8): return
+    shot("ansa-pagina"); ok = next((d for d in nodes() if re.match(r"(?i)(accetta|accept|acconsento|ok)", d["text"])), None); print("== PULSANTE", ok and ok["text"], flush=True)
+    if ok: tap_node(ok); time.sleep(8); shot("ansa-accettato")
+    tap("Text", wait=12); shot("ansa-testo-2"); tap("More options"); tap("Read again with extensions"); time.sleep(16); shot("ansa-testo-3"); tap("Web page", wait=10); shot("ansa-pagina-2")
+    home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); tap_node(articles()[1]); time.sleep(16); shot("ansa-altro-articolo"); tap("Web page", wait=12); shot("ansa-altra-pagina")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -146,7 +163,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
