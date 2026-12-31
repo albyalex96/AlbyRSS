@@ -63,11 +63,11 @@ object Prefetch {
                 if (got != null && !cookieWall(blocks) && goodEnough(blocks, store.bodies(a.id).first)) {
                     store.saveFull(a.id, got.html)
                     val images = blocks.filterIsInstance<Block.Image>()
+                    store.setPhoto(a.id, got.image, images.firstOrNull()?.url)
+                    store.photo(a.id)?.let { Photos.preload(ctx, Block.Image(it)) }
                     store.describe(a.id, got.title, images.firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
                     if (isGoogleNews(a.link) && got.url.startsWith("http")) store.setLink(a.id, got.url)
-                    blocks.filterIsInstance<Block.Image>().take(6).forEach {
-                        ctx.imageLoader.enqueue(ImageRequest.Builder(ctx).data(it.url).memoryCachePolicy(CachePolicy.DISABLED).build())
-                    }
+                    images.take(6).forEach { Photos.preload(ctx, it) }
                     true
                 } else {
                     // Se è caduta la rete si riproverà; altrimenti la pagina non è estraibile.

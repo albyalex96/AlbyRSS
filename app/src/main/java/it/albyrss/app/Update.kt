@@ -266,7 +266,7 @@ object Updater {
         if (last == now) return
         p.edit().putString("lastVersion", now).putBoolean("updating", false).apply()
         // Una versione nuova può saper leggere pagine che la vecchia saltava.
-        Thread { Store.get(ctx).retryAll() }.start()
+        Thread { Store.get(ctx).run { clearPrepared(); retryAll() } }.start()
         if (last != null || !firstRun) welcome = true
     }
 }

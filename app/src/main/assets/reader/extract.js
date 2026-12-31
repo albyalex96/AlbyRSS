@@ -130,20 +130,41 @@ function watchReddit(send) {
   const extract = () => {
     const doc = document.cloneNode(true);
     // Molti siti tengono nella pagina un avviso sui cookie invisibile: a scelta fatta non è testo dell'articolo.
-    if (!waiting && !asking()) {
-      const copy = [...doc.querySelectorAll("*")];
-      [...document.querySelectorAll("*")].forEach((el, i) => {
-        if (/^(DIV|SECTION|ASIDE|DIALOG|FORM|P)$/.test(el.tagName) && !visible(el) && about(el) && !el.querySelector("article, main")) copy[i]?.remove();
+    // I menu a comparsa del sito, con le loro miniature, non sono articolo.
+    const keep = "article, main, h1";
+    const structured = !!document.querySelector("article, main");
+    const parts = [...doc.querySelectorAll("*")];
+    const drop = !waiting && !asking();
+    [...document.querySelectorAll("*")].forEach((el, i) => {
+      if (!parts[i]) return;
+      // Molti siti tengono nella pagina un avviso sui cookie invisibile: a scelta fatta non è testo dell'articolo.
+      if (drop && /^(DIV|SECTION|ASIDE|DIALOG|FORM|P)$/.test(el.tagName) && !visible(el) && about(el) && !el.querySelector("article, main")) { parts[i].remove(); return; }
+      if (/^(HTML|HEAD|BODY)$/.test(el.tagName) || el.closest("article, main") || el.querySelector(keep)) return;
+      const name = `${el.id} ${typeof el.className === "string" ? el.className : ""}`;
+      const menu = el.matches("nav, footer, [role=navigation], [role=menu], [role=menubar]") || /(^|[\s_-])(mega-?menu|nav(bar|igation)?|sub-?menu|menu|footer)($|[\s_-])/i.test(name);
+      if (menu || (structured && /^(DIV|SECTION|ASIDE|UL|HEADER)$/.test(el.tagName) && !visible(el))) parts[i].remove();
+    });
+    // <picture>: le versioni grandi stanno nei <source>, si riportano sull'immagine.
+    for (const pic of doc.querySelectorAll("picture")) {
+      const img = pic.querySelector("img"); if (!img) continue;
+      const sets = [...pic.querySelectorAll("source")].map((s) => {
+        const set = s.getAttribute("srcset") || s.getAttribute("data-srcset") || "";
+        const min = (/min-width\s*:\s*(\d+)/.exec(s.getAttribute("media") || "") || [])[1];
+        return /\s[\d.]+[wx]\s*(,|$)/.test(set) || !min ? set : set.split(/,\s+/).map((u) => `${u.trim()} ${min}w`).join(", ");
       });
+      const all = [img.getAttribute("srcset"), ...sets].filter(Boolean).join(", ");
+      if (all) img.setAttribute("srcset", all);
     }
     // Immagini caricate in ritardo: usa l'indirizzo vero.
     for (const img of doc.querySelectorAll("img")) {
       const lazy = img.getAttribute("data-src") || img.getAttribute("data-original") || img.getAttribute("data-lazy-src");
       if (lazy) img.setAttribute("src", lazy);
     }
+    const og = (document.querySelector('meta[property="og:image"], meta[name="twitter:image"]') || {}).content || "";
+    const image = /^https?:/.test(og) && !/logo|default|placeholder/i.test(og) ? og : "";
     const a = new Readability(doc).parse();
     return a && a.content
-      ? { type: "article", url: location.href, title: a.title || "", byline: a.byline || "",
+      ? { type: "article", url: location.href, image, title: a.title || "", byline: a.byline || "",
           html: tidy(a.content, a.title || "").slice(0, 1500000), length: a.length || 0 }
       : { type: "empty", url: location.href };
   };

@@ -150,8 +150,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun markReady(id: Long) {
-        val i = articles.indexOfFirst { it.id == id }
-        if (i >= 0) articles[i] = articles[i].copy(ready = true)
+        viewModelScope.launch {
+            val photo = withContext(Dispatchers.IO) { store.photo(id) }
+            val i = articles.indexOfFirst { it.id == id }
+            if (i >= 0) articles[i] = articles[i].copy(ready = true, image = photo)
+        }
     }
     fun changePrefetch(v: PrefetchMode) { prefetch = v; prefs.edit().putInt("prefetch", v.ordinal).apply(); prepare() }
     fun changePrefetchCount(v: Int) { prefetchCount = v; prefs.edit().putInt("prefetchCount", v).apply(); prepare() }

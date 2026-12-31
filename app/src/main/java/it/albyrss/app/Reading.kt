@@ -2,6 +2,9 @@
 
 package it.albyrss.app
 
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.runtime.snapshotFlow
@@ -167,7 +170,7 @@ fun ReaderScreen(m: AppModel, start: Int) {
     if (m.articles.getOrNull(index) == null) { LaunchedEffect(Unit) { m.back() }; return }
     DisposableEffect(index) { m.readingIndex = index; onDispose { m.readingIndex = null } }
     val p = LocalPalette.current
-    StatusIcons(if (web) p.ink else p.onAccent)
+    StatusIcons(p.ink)
     val drag = remember { Animatable(0f) }
     val scope = rememberCoroutineScope(); val haptic = LocalHapticFeedback.current
     val limit = with(LocalDensity.current) { 90.dp.toPx() }
@@ -280,22 +283,27 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
 
     val p = LocalPalette.current
     val full = web && tab?.fullscreen == true
+    val button = if (web) p.card else p.raised
+    var progress by remember { mutableFloatStateOf(0f) }
+    var photo by remember { mutableStateOf<Pair<List<Block.Image>, Int>?>(null) }
+    photo?.let { (list, at) -> PhotoViewer(list, at, a.title) { photo = null } }
     Scaffold(
         containerColor = if (web) MaterialTheme.colorScheme.background else p.card,
         topBar = {
-            if (!full) Row(
-                Modifier.fillMaxWidth().background(if (web) MaterialTheme.colorScheme.background else p.accent).statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+            if (!full) Column(Modifier.background(if (web) MaterialTheme.colorScheme.background else p.card)) {
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
                 Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
             ) {
-                SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back)) { m.back() }
+                SquareButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back), color = button) { m.back() }
                 Spacer(Modifier.weight(1f))
                 if (web) ExtensionMenu()
-                if (a.audio != null) Surface(Modifier.size(46.dp), RoundedCornerShape(16.dp), p.card, p.ink) { DownloadButton(a, 46.dp) }
-                if (hasLink) Surface({ if (web) web = false else showWeb() }, Modifier.height(46.dp), shape = RoundedCornerShape(16.dp), color = p.card, contentColor = p.ink) {
+                if (a.audio != null) Surface(Modifier.size(46.dp), RoundedCornerShape(16.dp), button, p.ink) { DownloadButton(a, 46.dp) }
+                if (hasLink) Surface({ if (web) web = false else showWeb() }, Modifier.height(46.dp), shape = RoundedCornerShape(16.dp), color = button, contentColor = p.ink) {
                     Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), Alignment.Center) { Text(stringResource(if (web) R.string.view_text else R.string.view_page), style = MaterialTheme.typography.labelLarge) }
                 }
                 Box {
-                    SquareButton(Icons.Outlined.MoreVert, stringResource(R.string.more)) { menu = true }
+                    SquareButton(Icons.Outlined.MoreVert, stringResource(R.string.more), color = button) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         if (hasLink) {
                             DropdownMenuItem({ Text(stringResource(R.string.reread)) }, { menu = false; web = false; content = null; attempt++ }, leadingIcon = { Icon(Icons.Outlined.Extension, null) })
@@ -305,6 +313,12 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                         DropdownMenuItem({ Text(stringResource(R.string.mark_unread)) }, { menu = false; m.setRead(a.id, false); m.back() }, leadingIcon = { Icon(Icons.Outlined.MarkEmailUnread, null) })
                     }
                 }
+            }
+            // Quanto manca alla fine dell'articolo.
+            if (!web && content != null) {
+                val f by animateFloatAsState(progress, label = "lettura")
+                Box(Modifier.fillMaxWidth(f).height(3.dp).background(p.accent, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp)))
+            }
             }
         },
         bottomBar = {
@@ -324,7 +338,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                         Text(stringResource(if (mine && Audio.playing) R.string.pause else R.string.listen), style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (!web) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else MaterialTheme.colorScheme.tertiaryContainer, tint = if (marker) p.onAccent else p.ink) {
+                if (!web) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else p.raised, tint = if (marker) p.onAccent else p.ink) {
                     marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip)
                 }
                 val starLabel = stringResource(if (a.starred) R.string.unstar else R.string.star)
@@ -343,7 +357,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             if (web) t?.let { PageProgress(it) }
             else Box(Modifier.fillMaxSize().background(p.card)) {
                 val c = content
-                if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote, place, old -> if (old != null) editing = old else store { addNote(a.id, quote, "", place) } }, { editing = it }) { showWeb() }
+                if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote, place, old -> if (old != null) editing = old else store { addNote(a.id, quote, "", place) } }, { editing = it }, { progress = it }, { list, at -> photo = list to at }) { showWeb() }
             }
         }
     }
@@ -397,16 +411,16 @@ private fun PageProgress(t: Tab) {
     } else if (t.progress in 1..99) LinearProgressIndicator({ t.progress / 100f }, Modifier.fillMaxWidth())
 }
 
-/** Titolo sul colore scelto; sotto comincia il foglio con il testo. */
+/** Stesso sfondo del testo; il colore scelto resta nell'etichetta della fonte e nella riga di lettura. */
 @Composable
 private fun Header(m: AppModel, a: Article, byline: String) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().background(p.accent), horizontalAlignment = Alignment.CenterHorizontally) {
-        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)) {
-            Text(a.title, style = MaterialTheme.typography.displaySmall.copy(fontSize = (m.textSize + 13).sp, lineHeight = (m.textSize + 17).sp, letterSpacing = (-0.6).sp), color = p.onAccent)
-            Text(listOf(a.feedTitle, byline.ifBlank { a.author.orEmpty() }, ago(a.published)).filter { it.isNotBlank() }.joinToString(" · "), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.labelLarge, color = p.onAccent)
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
+        Surface(shape = RoundedCornerShape(12.dp), color = p.accent, contentColor = p.onAccent) {
+            Text(a.feedTitle, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         }
-        Box(Modifier.fillMaxWidth().height(26.dp).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(p.card))
+        Text(a.title, style = MaterialTheme.typography.displaySmall.copy(fontSize = (m.textSize + 13).sp, lineHeight = (m.textSize + 17).sp, letterSpacing = (-0.6).sp), color = p.ink)
+        Text(listOf(byline.ifBlank { a.author.orEmpty() }, ago(a.published)).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.labelLarge, color = p.soft)
     }
 }
 
@@ -442,12 +456,22 @@ fun NoteDialog(n: Note, save: (String) -> Unit, delete: (() -> Unit)?, done: () 
 }
 
 @Composable
-private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String, String, Note?) -> Unit, edit: (Note) -> Unit, openPage: () -> Unit) {
+private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, marker: Boolean, pick: (String, String, Note?) -> Unit, edit: (Note) -> Unit, onProgress: (Float) -> Unit, zoom: (List<Block.Image>, Int) -> Unit, openPage: () -> Unit) {
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
     val base = TextStyle(fontSize = m.textSize.sp, lineHeight = (m.textSize * 1.6f).sp, fontFamily = font(m), color = MaterialTheme.colorScheme.onSurface)
     val go = { url: String -> m.open(Screen.Browser(url)) }
+    val state = rememberLazyListState()
+    LaunchedEffect(state) {
+        snapshotFlow {
+            val l = state.layoutInfo; val last = l.visibleItemsInfo.lastOrNull(); val first = l.visibleItemsInfo.firstOrNull()
+            if (last == null || first == null || !state.canScrollForward && !state.canScrollBackward) 0f
+            else if (!state.canScrollForward) 1f
+            else (first.index + (-first.offset.toFloat() / first.size.coerceAtLeast(1)).coerceIn(0f, 1f)) / (l.totalItemsCount - (last.index - first.index)).coerceAtLeast(1)
+        }.collect { onProgress(it.coerceIn(0f, 1f)) }
+    }
+    val images = remember(c, a.image) { c.blocks.filterIsInstance<Block.Image>().ifEmpty { listOfNotNull(a.image?.let { Block.Image(it) }) } }
     val body = @Composable {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Header(m, a, c.byline)
@@ -468,11 +492,11 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
                     }
                 }
             }
-            if (a.image != null && c.blocks.none { it is Block.Image }) item { Picture(a.image) }
+            if (a.image != null && c.blocks.none { it is Block.Image }) item { Picture(Block.Image(a.image)) { zoom(images, 0) } }
             if (c.blocks.isEmpty()) item { Text(stringResource(R.string.no_text), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(c.blocks) { b ->
                 when (b) {
-                    is Block.Image -> Picture(b.url)
+                    is Block.Image -> Picture(b) { zoom(images, images.indexOf(b).coerceAtLeast(0)) }
                     is Block.Text -> {
                         val mod = Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth()
                         when (b.kind) {
@@ -496,8 +520,11 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
 }
 
 @Composable
-private fun Picture(url: String) {
-    AsyncImage(url, null, Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.FillWidth)
+private fun Picture(img: Block.Image, open: () -> Unit) {
+    var url by remember(img) { mutableStateOf(img.url) }
+    val label = stringResource(R.string.photo_open)
+    AsyncImage(url, label, Modifier.padding(horizontal = 20.dp).widthIn(max = 680.dp).fillMaxWidth().padding(vertical = 12.dp).clip(RoundedCornerShape(20.dp)).clickable(onClickLabel = label, onClick = open),
+        onError = { img.fallback?.let { url = it } }, contentScale = ContentScale.FillWidth)
 }
 
 /** Pulsante delle estensioni: apre il pannello di ognuna, come in Firefox. */

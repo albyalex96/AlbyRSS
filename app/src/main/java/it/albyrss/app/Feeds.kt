@@ -519,7 +519,8 @@ fun writeOpml(feeds: List<OpmlFeed>): String = buildString {
 enum class TextKind { P, H, QUOTE, LI, PRE }
 sealed interface Block {
     data class Text(val html: String, val kind: TextKind) : Block
-    data class Image(val url: String) : Block
+    /** [fallback]: l'indirizzo dato dal sito, se [url] è una versione più grande ricavata da quello. */
+    data class Image(val url: String, val fallback: String? = null) : Block
 }
 
 private val TOKEN = Regex("<!--.*?-->|</?[a-zA-Z][^>]*>|[^<]+|<", RegexOption.DOT_MATCHES_ALL)
@@ -527,9 +528,43 @@ private val DROP = Regex("<(script|style|noscript|iframe|svg|form|button|head)\\
 private val INLINE = mapOf("b" to "b", "strong" to "b", "i" to "i", "em" to "i", "u" to "u", "sub" to "sub", "sup" to "sup", "code" to "tt", "tt" to "tt")
 private val KEEP_GOING = setOf("span", "font", "small", "abbr", "time", "mark", "picture", "source", "label", "cite", "q", "s", "wbr", "ins", "del")
 
+/** Il più grande tra gli indirizzi di srcset, senza esagerare; null se non ce ne sono. */
+fun largest(srcset: String, max: Int = 2048): Pair<String, Int>? {
+    val all = Regex("(\\S*[^,\\s])(?:\\s+([\\d.]+)([wx]))?\\s*(?:,|$)").findAll(srcset.trim()).filter { !it.groupValues[1].startsWith("data:") }.map { m ->
+        val n = m.groupValues[2].toFloatOrNull() ?: 1f
+        m.groupValues[1] to (if (m.groupValues[3] == "w") n else n * 600).toInt()
+    }.toList()
+    return all.filter { it.second <= max }.maxByOrNull { it.second } ?: all.minByOrNull { it.second }
+}
+
+/** Miniature di cui si conosce l'indirizzo della versione grande. */
+fun sharper(url: String): String? {
+    Regex("^(https://ichef\\.bbci\\.co\\.uk/(?:news|ace/(?:standard|ws))/)(\\d+)(/.+)").find(url)?.let { m ->
+        return if (m.groupValues[2].toInt() < 976) m.groupValues[1] + "976" + m.groupValues[3] else null
+    }
+    Regex("^(https://www\\.ansa\\.it/webimages/img_)(\\d+)x\\d+(/.+)").find(url)?.let { m ->
+        return if (m.groupValues[2].toInt() < 700) m.groupValues[1] + "1280x720" + m.groupValues[3] else null
+    }
+    val wp = Regex("(/uploads/.+)-(\\d{2,4})x\\d{2,4}(\\.(?:jpe?g|png|webp))(?=$|\\?)", RegexOption.IGNORE_CASE)
+    val m = wp.find(url) ?: return null
+    return if (m.groupValues[2].toInt() < 1000) url.replaceRange(m.range, m.groupValues[1] + m.groupValues[3]) else null
+}
+
+private fun picture(tag: String, base: String?, linked: String?): Block.Image? {
+    if (attr(tag, "width") == "1" || attr(tag, "height") == "1") return null
+    val src = attr(tag, "src")?.takeIf { it.isNotBlank() && !it.startsWith("data:") } ?: attr(tag, "data-src")
+    val set = listOfNotNull(attr(tag, "srcset"), attr(tag, "data-srcset")).joinToString(", ").takeIf { it.isNotBlank() }?.let { largest(it) }?.first
+    val best = (linked?.takeIf { Regex("\\.(jpe?g|png|webp)$", RegexOption.IGNORE_CASE).containsMatchIn(it.substringBefore('?')) } ?: set ?: src)?.let { resolveUrl(base, it) } ?: return null
+    if (!best.startsWith("http")) return null
+    val plain = src?.let { resolveUrl(base, it) }?.takeIf { it.startsWith("http") }
+    val big = sharper(best)
+    return Block.Image(big ?: best, if (big != null) best else plain?.takeIf { it != best })
+}
+
 fun htmlToBlocks(html: String, base: String?): List<Block> {
     val out = mutableListOf<Block>()
     val cur = StringBuilder()
+    var linked: String? = null
     var heading = false; var quote = 0; var li = false; var pre = false
     fun flush() {
         val s = cur.toString().replace(Regex("^(\\s|<br>)+|(\\s|<br>)+$"), "")
@@ -548,16 +583,15 @@ fun htmlToBlocks(html: String, base: String?): List<Block> {
         val name = t.drop(if (close) 2 else 1).takeWhile { it.isLetterOrDigit() }.lowercase()
         when {
             name in INLINE -> cur.append(if (close) "</" else "<").append(INLINE[name]).append('>')
-            name == "a" -> if (close) cur.append("</a>") else {
+            name == "a" -> if (close) { linked = null; cur.append("</a>") } else {
                 val href = attr(t, "href")?.let { resolveUrl(base, it) }
+                linked = href
                 cur.append(if (href != null && href.startsWith("http")) "<a href=\"${esc(href)}\">" else "<a>")
             }
             name == "br" -> cur.append("<br>")
             name == "img" -> {
-                val src = (attr(t, "src")?.takeIf { it.isNotBlank() && !it.startsWith("data:") } ?: attr(t, "data-src")
-                    ?: attr(t, "srcset")?.trim()?.substringBefore(' '))?.let { resolveUrl(base, it) }
-                val tiny = attr(t, "width") == "1" || attr(t, "height") == "1"
-                if (src != null && src.startsWith("http") && !tiny) { flush(); if (out.none { it is Block.Image && it.url == src }) out += Block.Image(src) }
+                val pic = picture(t, base, linked)
+                if (pic != null) { flush(); if (out.none { it is Block.Image && it.url == pic.url }) out += pic }
             }
             name in KEEP_GOING -> {}
             else -> {

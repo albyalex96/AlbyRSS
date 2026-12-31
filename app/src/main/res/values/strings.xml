@@ -301,6 +301,10 @@
     <string name="space_podcasts">Podcasts</string>
     <string name="space_podcasts_body">deletes downloaded episodes</string>
     <string name="choice_saved">Cookie choice saved. Here is the article.</string>
+    <string name="photo_open">Enlarge photo</string>
+    <string name="photo_saved">Saved to your gallery, in the AlbyRSS album</string>
+    <string name="photo_failed">The photo could not be saved</string>
+    <string name="photo_done">Saved</string>
     <string name="ext_added">Extension installed</string>
     <plurals name="unread">
         <item quantity="one">%d article to read</item>

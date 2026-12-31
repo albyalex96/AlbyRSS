@@ -301,6 +301,10 @@
     <string name="space_podcasts">Podcast</string>
     <string name="space_podcasts_body">elimina le puntate scaricate</string>
     <string name="choice_saved">Scelta sui cookie salvata. Ecco l\'articolo.</string>
+    <string name="photo_open">Ingrandisci la foto</string>
+    <string name="photo_saved">Salvata nella galleria, album AlbyRSS</string>
+    <string name="photo_failed">Non è stato possibile salvare la foto</string>
+    <string name="photo_done">Salvata</string>
     <string name="ext_added">Estensione installata</string>
     <plurals name="unread">
         <item quantity="one">%d notizia da leggere</item>

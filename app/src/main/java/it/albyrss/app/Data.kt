@@ -67,7 +67,7 @@ sealed interface Filter {
     data class OfFeed(val id: Long) : Filter
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 5) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 6) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -85,7 +85,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         version3(db)
         version4(db)
         version5(db)
+        version6(db)
     }
+
+    /** Foto grande trovata aprendo la pagina: molti feed non ne hanno, o ne hanno una minuscola. */
+    private fun version6(db: SQLiteDatabase) = db.execSQL("ALTER TABLE items ADD COLUMN photo TEXT")
 
     private fun version5(db: SQLiteDatabase) {
         // Testo semplice per la ricerca; NULL = da ricavare.
@@ -119,6 +123,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         if (old < 3) version3(db)
         if (old < 4) version4(db)
         if (old < 5) version5(db)
+        if (old < 6) version6(db)
     }
 
     private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
@@ -163,7 +168,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
 
     private fun articlesWhere(w: String, args: List<String>): List<Article> {
         return readableDatabase.rawQuery(
-            """SELECT i.id, i.feed_id, f.title, i.title, i.link, i.summary, i.image, i.author, i.published, i.read, i.starred,
+            """SELECT i.id, i.feed_id, f.title, i.title, i.link, i.summary, COALESCE(i.photo, i.image), i.author, i.published, i.read, i.starred,
                       i.full IS NOT NULL, i.audio, i.duration, f.mode, f.url, i.file
                FROM items i JOIN feeds f ON f.id = i.feed_id WHERE $w ORDER BY i.published DESC LIMIT 500""", args.toTypedArray()
         ).use { c ->
@@ -214,6 +219,10 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     /** Le estensioni sono cambiate: i testi preparati ma non ancora letti vanno rifatti. */
     fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET body = CASE WHEN full IS NULL THEN body END, full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
     fun setLink(id: Long, url: String) = writableDatabase.execSQL("UPDATE items SET link = ? WHERE id = ?", arrayOf<Any>(url, id))
+    fun setPhoto(id: Long, page: String?, first: String?) =
+        writableDatabase.execSQL("UPDATE items SET photo = COALESCE(?, CASE WHEN image IS NULL THEN ? END) WHERE id = ?", arrayOf<Any?>(page, first, id))
+    fun photo(id: Long): String? = readableDatabase.rawQuery("SELECT COALESCE(photo, image) FROM items WHERE id = ?", arrayOf("$id")).use { if (it.moveToFirst()) it.getString(0) else null }
+
     /** La scelta sui cookie vale per tutto il giornale: gli articoli saltati si possono preparare. */
     fun retry(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 0 WHERE full IS NULL AND feed_id = (SELECT feed_id FROM items WHERE id = ?)", arrayOf<Any>(id))
     fun retryAll() = writableDatabase.execSQL("UPDATE items SET tried = 0 WHERE full IS NULL AND read = 0")
@@ -399,7 +408,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
                 val html = i.html.take(600_000)
                 val v = ContentValues().apply {
                     put("title", i.title); put("link", i.link); put("summary", plainText(html).take(400)); put("html", html)
-                    put("image", i.image); put("author", i.author); put("seen", now)
+                    put("image", i.image?.let { if ("ichef.bbci" in it) sharper(it) ?: it else it }); put("author", i.author); put("seen", now)
                     put("audio", i.audio); put("duration", i.duration)
                 }
                 // Il link di passaggio di Google non deve sostituire quello vero già trovato.

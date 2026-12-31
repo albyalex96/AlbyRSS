@@ -160,7 +160,7 @@ def ansa():
         sh(f"input tap {w//2} {int(h*0.775)}"); time.sleep(5); shot(f"ansa-tocco-{k}")
     time.sleep(8); shot("ansa-dopo-la-scelta")
     for n in (1, 3):
-        home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); shot(f"ansa-elenco-{n}"); tap_node(articles()[n]); time.sleep(16); shot(f"ansa-altro-{n}"); tap("Web page", wait=12); time.sleep(15); shot(f"ansa-altra-pagina-{n}")
+        home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); shot(f"ansa-elenco-{n}"); tap_node(articles()[n]); time.sleep(16); shot(f"ansa-altro-{n}"); print("== MENU nel testo:", [t for t in texts() if re.match(r"(?i)menu |ansacom|contenuti multimediali", t)], flush=True); tap("Web page", wait=12); time.sleep(15); shot(f"ansa-altra-pagina-{n}")
 def sonda():
     UA = {"User-Agent": "Mozilla/5.0 (Android 13; Mobile; rv:148.0) Gecko/148.0 Firefox/148.0"}
     get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=20).read().decode("utf-8", "replace")
@@ -173,6 +173,15 @@ def sonda():
             print("==   ART", u[:140], og, flush=True)
             for t in tags[:3]: print("==   IMG", re.sub(r"\s+", " ", t)[:700], flush=True)
         except Exception as e: print("== FEED", f, "ERR", repr(e)[:120], flush=True)
+def foto():
+    home(); time.sleep(45); shot("oggi-foto"); tap_node(articles()[0]); time.sleep(8); shot("articolo-chiaro")
+    d = next((d for d in nodes() if d["content-desc"] == "Enlarge photo"), None)
+    for _ in range(5):
+        if d: break
+        swipe(); d = next((d for d in nodes() if d["content-desc"] == "Enlarge photo"), None)
+    shot("articolo-scorso"); tap_node(d); time.sleep(4); shot("foto-intera"); sh("input tap 540 1200; input tap 540 1200"); time.sleep(2); shot("foto-zoom"); tap("Save"); time.sleep(3); shot("foto-salvata")
+    print("== GALLERIA:", sh("content query --uri content://media/external/images/media --projection _display_name:relative_path:width:height:is_pending"), flush=True); tap("Close"); time.sleep(1); shot("dopo-foto")
+    sh("cmd uimode night yes"); time.sleep(3); home(); time.sleep(3); shot("oggi-scuro"); tap_node(articles()[1]); time.sleep(8); shot("articolo-scuro"); swipe(); swipe(); shot("articolo-scuro-scorso"); sh("cmd uimode night no")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -180,7 +189,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
