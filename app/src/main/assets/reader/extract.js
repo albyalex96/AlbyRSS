@@ -87,10 +87,50 @@ function watchReddit(send) {
     return s.position === "fixed" && s.display !== "none" && about(el) && visible(el);
   });
 
+  // Lo standard dei siti europei (TCF) dice se la scelta è già stata fatta, anche prima che il riquadro compaia.
+  // "answered", "pending", oppure null se il sito non lo usa o un'estensione lo ha bloccato.
+  const choice = () => new Promise((done) => {
+    try {
+      const api = window.wrappedJSObject && window.wrappedJSObject.__tcfapi;
+      if (typeof api !== "function") return done(null);
+      let state = null;
+      const page = window.wrappedJSObject;
+      api("addEventListener", 2, exportFunction((d, ok) => {
+        if (!ok || !d) return;
+        const e = String(d.eventStatus);
+        state = e === "tcloaded" || e === "useractioncomplete" || d.gdprApplies === false ? "answered" : "pending";
+        if (d.listenerId != null) try { api("removeEventListener", 2, exportFunction(() => {}, page), d.listenerId); } catch (_) {}
+        done(state);
+      }, page));
+      setTimeout(() => done(state), 3000);
+    } catch (_) { done(null); }
+  });
+  let waiting = (await choice()) === "pending";
+
+  // Voci di menu, "salta al contenuto" e titolo ripetuto prima dell'articolo vero.
+  const tidy = (html, title) => {
+    const d = new DOMParser().parseFromString(html, "text/html");
+    const text = (el) => el.textContent.replace(/\s+/g, " ").trim();
+    for (const el of [...d.body.querySelectorAll("a, ul, ol, h1, h2, p")]) {
+      if (!el.isConnected) continue;
+      const t = text(el);
+      if (/^(P|H1|H2)$/.test(el.tagName)) {
+        if (/^H/.test(el.tagName) && t && title.replace(/\s+/g, " ").startsWith(t)) { el.remove(); continue; }
+        if (t.length > 80) break;
+      } else if (el.tagName === "A") {
+        if (/^(salta|vai) al contenuto|^skip to/i.test(t)) el.remove();
+      } else {
+        const linked = [...el.querySelectorAll("a")].reduce((n, x) => n + text(x).length, 0);
+        if (t && linked >= t.length * 0.8) el.remove();
+      }
+    }
+    return d.body.innerHTML;
+  };
+
   const extract = () => {
     const doc = document.cloneNode(true);
     // Molti siti tengono nella pagina un avviso sui cookie invisibile: a scelta fatta non è testo dell'articolo.
-    if (!asking()) {
+    if (!waiting && !asking()) {
       const copy = [...doc.querySelectorAll("*")];
       [...document.querySelectorAll("*")].forEach((el, i) => {
         if (/^(DIV|SECTION|ASIDE|DIALOG|FORM|P)$/.test(el.tagName) && !visible(el) && about(el) && !el.querySelector("article, main")) copy[i]?.remove();
@@ -104,7 +144,7 @@ function watchReddit(send) {
     const a = new Readability(doc).parse();
     return a && a.content
       ? { type: "article", url: location.href, title: a.title || "", byline: a.byline || "",
-          html: a.content.slice(0, 1500000), length: a.length || 0 }
+          html: tidy(a.content, a.title || "").slice(0, 1500000), length: a.length || 0 }
       : { type: "empty", url: location.href };
   };
   try {
@@ -116,9 +156,10 @@ function watchReddit(send) {
       return count(t, COOKIE) >= 2 && count(t, ASK) >= 2;
     };
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    if (wall(first) || asking()) for (let i = 0; i < 600; i++) {
+    if (waiting || wall(first) || asking()) for (let i = 0; i < 600; i++) {
       await pause(1000);
       if (document.hidden || asking()) continue;
+      if (waiting && (waiting = (await choice()) === "pending")) continue;
       await pause(1500);
       const again = extract();
       if (!wall(again)) { await send(again); break; }
