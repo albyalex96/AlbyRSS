@@ -1,7 +1,7 @@
 ## Italiano
-- ANSA e siti simili: dopo la scelta sui cookie l'articolo si apre da solo, e la richiesta non torna più a ogni articolo
-- Testo più pulito: via le voci di menu prima dell'articolo
+- Le nuove versioni compaiono in un riquadro in alto: puoi leggere le novità, saltarla, scaricarla o chiudere
+- L'aggiornamento si scarica una volta sola, riprende se si interrompe e si cancella da solo dopo l'installazione
 
 ## English
-- ANSA and similar sites: after your cookie choice the article opens by itself, and the request no longer comes back for every article
-- Cleaner text: no more menu entries before the article
+- New versions show up in a small box at the top: read what's new, skip, download or close
+- Updates are downloaded only once, resume if interrupted and are deleted after installing

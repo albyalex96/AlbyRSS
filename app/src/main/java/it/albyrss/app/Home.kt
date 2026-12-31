@@ -36,7 +36,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.outlined.Subject
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DoneAll
@@ -96,6 +95,7 @@ fun HomeScreen(m: AppModel) {
     Scaffold(bottomBar = { Column { MiniPlayer(m, false); NavBar(m) } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             var searching by rememberSaveable { mutableStateOf(m.query.isNotEmpty()) }
+            UpdateBanner(m)
             if (searching) SearchBar(m) { searching = false; m.search("") }
             if (m.tab == Tabs.SOURCES) Sources(m)
             else PullToRefreshBox(m.refreshing, { m.refresh() }, Modifier.fillMaxSize()) { ArticleList(m, !searching) { searching = true } }
@@ -192,8 +192,6 @@ private fun HomeHeader(m: AppModel, search: () -> Unit) {
             if (n > 0) RollingText(pluralStringResource(R.plurals.unread, n, n), MaterialTheme.typography.bodyLarge, LocalPalette.current.soft, Modifier.padding(top = 4.dp))
         }
     }
-    val news = Updater.release
-    if (m.tab == Tabs.TODAY && m.filter == Filter.All && news != null) WideAction(Icons.Outlined.SystemUpdate, stringResource(R.string.update_available, news.version), stringResource(R.string.update_tap)) { Updater.open = true }
     when (m.tab) {
         Tabs.LISTEN -> {
             val any = m.unreadToHear

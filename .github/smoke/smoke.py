@@ -116,17 +116,19 @@ def copia():
 def ver(): return re.findall(r"versionName=(\S+)", sh(f"dumpsys package {PKG}"))[:1]
 def reddit():
     home(); share("https://www.reddit.com/r/italy/"); tap("Follow", wait=8); time.sleep(4); home(); tap("Sources"); time.sleep(2); swipe(); shot("reddit-fonti-prima"); tap("r/italy"); time.sleep(25); shot("reddit-pagina"); home(); tap("Sources"); time.sleep(3); swipe(); time.sleep(2); shot("reddit-fonti-dopo")
+def upd(): print("== FILE:", sh("run-as " + PKG + " ls no_backup/update 2>&1 || true").split()[:6], flush=True)
 def aggiorna():
-    home(); print("== VERSIONE prima:", ver(), flush=True); time.sleep(4); shot("oggi-aggiornamento"); tap("Sources"); tap("Settings"); time.sleep(3); shot("impostazioni-versione"); swipe(); tap("App version"); time.sleep(6); shot("aggiornamento")
-    b = [d for d in nodes() if d["text"].startswith("Update (")]
-    if not b: tap("Check for updates"); time.sleep(5); shot("nessun-aggiornamento"); return
-    tap_node(b[0]); time.sleep(4); shot("permesso"); sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); time.sleep(1); home(); time.sleep(3); shot("ripresa")
-    b = [d for d in nodes() if d["text"].startswith("Update (")]; tap_node(b[0]); time.sleep(3); shot("scarica-aggiornamento")
-    for _ in range(40):
+    home(); print("== VERSIONE prima:", ver(), flush=True); time.sleep(5); shot("riquadro"); tap("Info"); time.sleep(2); shot("info"); sh("input keyevent 4"); time.sleep(2)
+    tap("Close"); time.sleep(2); shot("chiuso"); home(); time.sleep(3); shot("riaperto"); tap("Skip version"); time.sleep(1); shot("saltata"); home(); time.sleep(3); shot("saltata-riapertura")
+    tap("Sources"); tap("Settings"); time.sleep(2); swipe(); tap("App version"); time.sleep(4); shot("impostazioni-dopo-salto"); b = [d for d in nodes() if d["text"].startswith("Download (")]; tap_node(b[0]); time.sleep(1); sh("input keyevent 4"); time.sleep(1); sh("input keyevent 4"); time.sleep(1); shot("scarica")
+    wait_text("ready to install", 120); time.sleep(1); shot("pronta"); home(); time.sleep(4); shot("pronta-dopo-riavvio"); sh("svc wifi disable; svc data disable"); time.sleep(2)
+    tap("Install"); time.sleep(4); shot("permesso"); sh(f"appops set {PKG} REQUEST_INSTALL_PACKAGES allow"); time.sleep(1); sh("input keyevent 4"); time.sleep(3); shot("ripresa")
+    if not any("packageinstaller" in d["package"] for d in nodes()): tap("Install", wait=4)
+    for _ in range(15):
         time.sleep(4)
         if any(d["text"] in ("Update", "Install") and "packageinstaller" in d["package"] for d in nodes()): shot("conferma-android"); tap("Update", wait=3) or tap("Install", wait=3)
         if ver() != V0: break
-    time.sleep(12); print("== VERSIONE dopo:", ver(), flush=True); sh("cmd statusbar expand-notifications"); time.sleep(3); shot("avviso-aggiornata"); tap("Tap to open AlbyRSS again", wait=5); sh("cmd statusbar collapse"); time.sleep(5); shot("novita"); tap("Start reading"); tap("Sources"); time.sleep(2); shot("fonti-dopo-aggiornamento")
+    time.sleep(8); print("== VERSIONE dopo:", ver(), flush=True); shot("esito"); sh("svc wifi enable; svc data enable"); home(); time.sleep(4); shot("novita"); tap("Start reading", wait=5); shot("fine")
 def firma(): print("== CAMBIO CHIAVE:", adb("install", "-r", "ruotata.apk").decode().split(), flush=True); home(); tap("Sources"); time.sleep(2); shot("dopo-cambio-chiave")
 def longest(): return max((d for d in nodes() if len(d["text"]) > 60 and box(d)[1] > 700 and box(d)[3] < 1900), key=lambda d: len(d["text"]))
 def evidenzia():

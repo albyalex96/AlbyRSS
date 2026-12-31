@@ -83,6 +83,7 @@ object Briefing {
 class BriefingReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Briefing.schedule(ctx)
+        if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) Updater.clean(ctx)
         // Android chiude l'app mentre la aggiorna: un avviso permette di rientrare con un tocco.
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED && ctx.getSharedPreferences("settings", 0).getBoolean("updating", false))
             Notifier.update(ctx, ctx.getString(R.string.update_done, Updater.version(ctx)), ctx.getString(R.string.update_reopen))
