@@ -152,10 +152,13 @@ def ansa():
     home(); share("https://www.ansa.it/sito/ansait_rss.xml"); tap("Follow", wait=8); time.sleep(5); home(); tap("Sources"); time.sleep(2); swipe(); shot("ansa-fonti")
     ds = [d for d in nodes() if "ansa" in d["text"].lower()]; tap_node(ds[0]); time.sleep(4); shot("ansa-elenco"); tap_node(articles()[0]); time.sleep(16); shot("ansa-testo-1")
     if not tap("Web page", wait=8): return
-    shot("ansa-pagina"); ok = next((d for d in nodes() if re.match(r"(?i)(accetta|accept|acconsento|ok)", d["text"])), None); print("== PULSANTE", ok and ok["text"], flush=True)
-    if ok: tap_node(ok); time.sleep(8); shot("ansa-accettato")
-    tap("Text", wait=12); shot("ansa-testo-2"); tap("More options"); tap("Read again with extensions"); time.sleep(16); shot("ansa-testo-3"); tap("Web page", wait=10); shot("ansa-pagina-2")
-    home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); tap_node(articles()[1]); time.sleep(16); shot("ansa-altro-articolo"); tap("Web page", wait=12); shot("ansa-altra-pagina")
+    ok = None
+    for _ in range(8):
+        time.sleep(4); ok = next((d for d in nodes() if re.match(r"(?i)accetta e continua|accept", d["text"] or d["content-desc"])), None)
+        if ok: break
+    print("== PULSANTE", ok and ok["text"], flush=True); shot("ansa-pagina")
+    if ok: tap_node(ok); time.sleep(4); shot("ansa-accettato-4s"); time.sleep(12); shot("ansa-accettato-16s")
+    home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); shot("ansa-elenco-dopo"); tap_node(articles()[1]); time.sleep(16); shot("ansa-altro-articolo"); tap("Web page", wait=12); time.sleep(12); shot("ansa-altra-pagina")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0

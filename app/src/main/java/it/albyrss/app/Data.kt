@@ -214,6 +214,10 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     /** Le estensioni sono cambiate: i testi preparati ma non ancora letti vanno rifatti. */
     fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET body = CASE WHEN full IS NULL THEN body END, full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
     fun setLink(id: Long, url: String) = writableDatabase.execSQL("UPDATE items SET link = ? WHERE id = ?", arrayOf<Any>(url, id))
+    /** La scelta sui cookie vale per tutto il giornale: gli articoli saltati si possono preparare. */
+    fun retry(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 0 WHERE full IS NULL AND feed_id = (SELECT feed_id FROM items WHERE id = ?)", arrayOf<Any>(id))
+    fun retryAll() = writableDatabase.execSQL("UPDATE items SET tried = 0 WHERE full IS NULL AND read = 0")
+
     fun setTried(id: Long) = writableDatabase.execSQL("UPDATE items SET tried = 1 WHERE id = ?", arrayOf<Any>(id))
 
     /** Tra i primi [n] non letti, quelli ancora da preparare. */

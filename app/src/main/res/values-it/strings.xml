@@ -202,7 +202,7 @@
     <string name="manage">Gestisci e aggiungi</string>
     <string name="backup">Backup</string>
     <string name="backup_sub">Importa, esporta</string>
-    <string name="cookie_wall">Questo sito chiede la scelta sui cookie prima di mostrare l\'articolo. Apri una volta la pagina web e rispondi, poi scegli “Rileggi con le estensioni” dal menu.</string>
+    <string name="cookie_wall">Questo sito chiede la scelta sui cookie prima di mostrare l\'articolo. Apri la pagina web e rispondi una volta: poi l\'articolo si apre qui da solo.</string>
     <string name="saved_links">Link salvati</string>
     <string name="share_save">Salva in AlbyRSS</string>
     <string name="share_follow">Segui in AlbyRSS</string>
@@ -292,6 +292,7 @@
     <string name="space_images_body">si ricaricano quando servono</string>
     <string name="space_podcasts">Podcast</string>
     <string name="space_podcasts_body">elimina le puntate scaricate</string>
+    <string name="choice_saved">Scelta sui cookie salvata. Ecco l\'articolo.</string>
     <string name="ext_added">Estensione installata</string>
     <plurals name="unread">
         <item quantity="one">%d notizia da leggere</item>

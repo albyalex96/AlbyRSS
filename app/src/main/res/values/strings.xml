@@ -202,7 +202,7 @@
     <string name="manage">Manage and add</string>
     <string name="backup">Backup</string>
     <string name="backup_sub">Import, export</string>
-    <string name="cookie_wall">This website asks for your cookie choice before showing the article. Open the web page once and answer, then choose “Read again with extensions” from the menu.</string>
+    <string name="cookie_wall">This website asks for your cookie choice before showing the article. Open the web page and answer once: the article will then open here by itself.</string>
     <string name="saved_links">Saved links</string>
     <string name="share_save">Save in AlbyRSS</string>
     <string name="share_follow">Follow in AlbyRSS</string>
@@ -292,6 +292,7 @@
     <string name="space_images_body">they reload when needed</string>
     <string name="space_podcasts">Podcasts</string>
     <string name="space_podcasts_body">deletes downloaded episodes</string>
+    <string name="choice_saved">Cookie choice saved. Here is the article.</string>
     <string name="ext_added">Extension installed</string>
     <plurals name="unread">
         <item quantity="one">%d article to read</item>

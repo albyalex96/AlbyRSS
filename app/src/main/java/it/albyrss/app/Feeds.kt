@@ -398,6 +398,12 @@ fun cookieWall(blocks: List<Block>): Boolean {
     return WALL.findAll(start).count() >= 2 && WALL_ASK.findAll(start).count() >= 2
 }
 
+/** Stesso articolo, a parte protocollo, parametri e barra finale. */
+fun samePage(a: String, b: String): Boolean {
+    fun key(u: String) = u.substringBefore('#').substringBefore('?').substringAfter("://").removePrefix("www.").trimEnd('/')
+    return key(a) == key(b)
+}
+
 fun guessLanguage(text: String): String? {
     val words = normalize(text.take(4000)).split(' ')
     val best = COMMON.mapValues { (_, set) -> words.count { it in set } }.maxBy { it.value }

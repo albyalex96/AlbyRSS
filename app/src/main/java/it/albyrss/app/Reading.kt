@@ -2,6 +2,9 @@
 
 package it.albyrss.app
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.compose.runtime.snapshotFlow
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -221,11 +224,26 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
         // Se è già in preparazione, si aspetta quella invece di ricominciare.
         while (attempt == 0 && a.id in Prefetch.active) delay(100)
         val (feedHtml, saved) = withContext(Dispatchers.IO) { m.store.bodies(a.id) }
-        var wall = false
         if (saved != null && attempt == 0 && !withContext(Dispatchers.Default) { cookieWall(htmlToBlocks(saved, a.link)) }) {
             content = withContext(Dispatchers.Default) { Content(htmlToBlocks(saved, a.link), "", null) }
             return@LaunchedEffect
         }
+        var wall = false
+        /** Mostra e salva il testo arrivato, se è davvero l'articolo. */
+        suspend fun use(got: Extracted): Boolean {
+            val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
+            wall = cookieWall(blocks)
+            if (wall || !goodEnough(blocks, feedHtml)) return false
+            content = Content(blocks, got.byline, null)
+            withContext(Dispatchers.IO) {
+                m.store.saveFull(a.id, got.html)
+                m.store.describe(a.id, got.title, blocks.filterIsInstance<Block.Image>().firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
+                if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
+            }
+            m.markReady(a.id)
+            return true
+        }
+        var page: String? = null
         if (extract && (m.useExtensions || attempt > 0) || attempt > 0 && hasLink && !video) {
             arrived = null
             newTab()
@@ -236,22 +254,21 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             }
             if (arrived != null && web && isGoogleNews(a.link)) web = false
             val got = arrived?.getOrNull()
-            if (got != null) {
-                val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
-                wall = cookieWall(blocks)
-                if (!wall && goodEnough(blocks, feedHtml)) {
-                    content = Content(blocks, got.byline, null)
-                    withContext(Dispatchers.IO) {
-                        m.store.saveFull(a.id, got.html)
-                        m.store.describe(a.id, got.title, blocks.filterIsInstance<Block.Image>().firstOrNull()?.url, blocks.filterIsInstance<Block.Text>().joinToString(" ") { plainText(it.html) }.take(400))
-                        if (isGoogleNews(a.link) && got.url.startsWith("http")) m.store.setLink(a.id, got.url)
-                    }
-                    m.markReady(a.id)
-                    return@LaunchedEffect
-                }
-            }
+            page = got?.url
+            if (got != null && use(got)) return@LaunchedEffect
         }
         content = withContext(Dispatchers.Default) { Content(htmlToBlocks(feedHtml, a.link), "", if (wall) R.string.cookie_wall else if (extract && m.useExtensions) R.string.fallback else null) }
+        // Appena si risponde alla richiesta sui cookie nella pagina web, l'articolo si apre da solo.
+        while (wall) {
+            arrived = null
+            val got = snapshotFlow { arrived }.filterNotNull().first().getOrNull() ?: continue
+            if (!samePage(got.url, page ?: a.link)) continue // si è passati a un'altra pagina del sito
+            if (use(got)) {
+                if (web) { web = false; m.message = m.str(R.string.choice_saved) }
+                withContext(Dispatchers.IO) { m.store.retry(a.id) }
+                m.prepare()
+            } else if (!wall) content = content?.let { Content(it.blocks, it.byline, R.string.fallback) }
+        }
     }
 
     val showWeb = { if (tab == null) newTab(); web = true }

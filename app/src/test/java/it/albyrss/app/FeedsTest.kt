@@ -96,6 +96,11 @@ class FeedsTest {
         assertNull(guessLanguage("1 2 3 4 5 6 7 8 9"))
     }
 
+    @Test fun stessaPagina() {
+        assertTrue(samePage("https://www.ansa.it/a/b.html?x=1#c", "http://ansa.it/a/b.html")); assertTrue(samePage("https://x.it/a/", "https://x.it/a"))
+        assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))
+    }
+
     @Test fun parolaToccata() {
         val t = "L’accesso all'app costa 3,5 euro. Don't panic: l'app è già qui, perché no? 日本"
         fun w(o: String, d: Int = 0) = wordAt(t, t.indexOf(o) + d)?.let { t.substring(it) }

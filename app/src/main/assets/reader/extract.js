@@ -76,8 +76,26 @@ function watchReddit(send) {
     }, 200);
   });
 
+  // Richiesta sui cookie: le stesse parole che riconosce l'app.
+  const count = (t, r) => (t.match(r) || []).length;
+  const COOKIE = /cookie|profilazione|tracciamento|consentless|tracking/gi, ASK = /accett|abbon|consens|accept|subscri|reject|rifiut/gi;
+  const visible = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const about = (el) => { const t = el.textContent; return t.length < 15000 && count(t, COOKIE) >= 1 && count(t, ASK) >= 1; };
+  // Un riquadro sopra la pagina che aspetta ancora la risposta.
+  const asking = () => [...document.querySelectorAll("div, section, aside, dialog")].some((el) => {
+    const s = getComputedStyle(el);
+    return s.position === "fixed" && s.display !== "none" && about(el) && visible(el);
+  });
+
   const extract = () => {
     const doc = document.cloneNode(true);
+    // Molti siti tengono nella pagina un avviso sui cookie invisibile: a scelta fatta non è testo dell'articolo.
+    if (!asking()) {
+      const copy = [...doc.querySelectorAll("*")];
+      [...document.querySelectorAll("*")].forEach((el, i) => {
+        if (/^(DIV|SECTION|ASIDE|DIALOG|FORM|P)$/.test(el.tagName) && !visible(el) && about(el) && !el.querySelector("article, main")) copy[i]?.remove();
+      });
+    }
     // Immagini caricate in ritardo: usa l'indirizzo vero.
     for (const img of doc.querySelectorAll("img")) {
       const lazy = img.getAttribute("data-src") || img.getAttribute("data-original") || img.getAttribute("data-lazy-src");
@@ -90,7 +108,21 @@ function watchReddit(send) {
       : { type: "empty", url: location.href };
   };
   try {
-    await send(extract());
+    const first = extract();
+    await send(first);
+    // Il sito chiede dei cookie: appena l'utente ha risposto si rilegge la pagina.
+    const wall = (r) => {
+      const t = r.html ? (new DOMParser().parseFromString(r.html, "text/html").body.textContent || "").replace(/\s+/g, " ").trim().slice(0, 700) : "";
+      return count(t, COOKIE) >= 2 && count(t, ASK) >= 2;
+    };
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    if (wall(first) || asking()) for (let i = 0; i < 600; i++) {
+      await pause(1000);
+      if (document.hidden || asking()) continue;
+      await pause(1500);
+      const again = extract();
+      if (!wall(again)) { await send(again); break; }
+    }
   } catch (e) {
     try { await send({ type: "empty", url: location.href, error: String(e) }); } catch (_) {}
   }

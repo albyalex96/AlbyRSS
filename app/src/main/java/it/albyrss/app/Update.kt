@@ -192,6 +192,8 @@ object Updater {
         val now = version(ctx); val p = prefs(ctx); val last = p.getString("lastVersion", null)
         if (last == now) return
         p.edit().putString("lastVersion", now).putBoolean("updating", false).apply()
+        // Una versione nuova può saper leggere pagine che la vecchia saltava.
+        Thread { Store.get(ctx).retryAll() }.start()
         if (last != null || !firstRun) welcome = true
     }
 }
