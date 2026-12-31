@@ -161,6 +161,18 @@ def ansa():
     time.sleep(8); shot("ansa-dopo-la-scelta")
     for n in (1, 3):
         home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); shot(f"ansa-elenco-{n}"); tap_node(articles()[n]); time.sleep(16); shot(f"ansa-altro-{n}"); tap("Web page", wait=12); time.sleep(15); shot(f"ansa-altra-pagina-{n}")
+def sonda():
+    UA = {"User-Agent": "Mozilla/5.0 (Android 13; Mobile; rv:148.0) Gecko/148.0 Firefox/148.0"}
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers=UA), timeout=20).read().decode("utf-8", "replace")
+    for f in ("https://www.ansa.it/sito/ansait_rss.xml", "https://www.repubblica.it/rss/homepage/rss2.0.xml", "https://www.corriere.it/rss/homepage.xml", "https://www.ilsole24ore.com/rss/mondo.xml", "https://www.gazzetta.it/rss/home.xml", "https://www.wired.it/feed/rss", "https://www.hwupgrade.it/rss_news.xml", "https://www.fanpage.it/feed/", "https://www.hdblog.it/feed/", "https://www.punto-informatico.it/feed/", "https://www.ilfattoquotidiano.it/feed/", "https://feeds.bbci.co.uk/news/world/rss.xml", "https://www.theguardian.com/international/rss"):
+        try:
+            x = get(f); it = re.findall(r"(?s)<item.*?</item>", x)[1]; u = re.search(r"(?s)<link>(?:<!\[CDATA\[)?\s*(http.*?)\s*(?:\]\]>)?</link>", it).group(1)
+            print("== FEED", f, "|", re.findall(r"<(?:media:\w+|enclosure)[^>]*>", it)[:3], flush=True)
+            h = get(u); og = re.findall(r'<meta[^>]+og:image"[^>]*>', h)[:1]
+            tags = [t for t in re.findall(r"(?s)<picture.*?</picture>|<img[^>]*>", h) if re.search(r"(?i)jpe?g|webp|png", t) and not re.search(r"(?i)logo|icon|avatar", t)]
+            print("==   ART", u[:140], og, flush=True)
+            for t in tags[:3]: print("==   IMG", re.sub(r"\s+", " ", t)[:700], flush=True)
+        except Exception as e: print("== FEED", f, "ERR", repr(e)[:120], flush=True)
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -168,7 +180,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")
