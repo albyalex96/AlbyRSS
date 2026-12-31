@@ -60,7 +60,7 @@ object Prefetch {
             }
             withContext(Dispatchers.IO) {
                 val blocks = got?.let { htmlToBlocks(it.html, a.link) }.orEmpty()
-                if (got != null && !cookieWall(blocks) && goodEnough(blocks, store.bodies(a.id).first)) {
+                if (got != null && !got.wall && !cookieWall(blocks) && goodEnough(blocks, store.bodies(a.id).first)) {
                     store.saveFull(a.id, got.html)
                     val images = blocks.filterIsInstance<Block.Image>()
                     store.setPhoto(a.id, got.image, images.firstOrNull()?.url)

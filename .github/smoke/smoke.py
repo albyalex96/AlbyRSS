@@ -179,7 +179,9 @@ def foto():
     for _ in range(5):
         if d: break
         swipe(); d = next((d for d in nodes() if d["content-desc"] == "Enlarge photo"), None)
-    shot("articolo-scorso"); tap_node(d); time.sleep(4); shot("foto-intera"); sh("input tap 540 1200; input tap 540 1200"); time.sleep(2); shot("foto-zoom"); tap("Save"); time.sleep(3); shot("foto-salvata")
+    shot("articolo-scorso"); tap_node(d); time.sleep(4); shot("foto-intera"); sh("input tap 700 1200 & input tap 700 1200 & wait"); time.sleep(2); shot("foto-zoom")
+    if not any(d["text"] == "Save" for d in nodes()): sh("input tap 540 1200"); time.sleep(2)
+    tap("Save"); time.sleep(3); shot("foto-salvata")
     print("== GALLERIA:", sh("content query --uri content://media/external/images/media --projection _display_name:relative_path:width:height:is_pending"), flush=True); tap("Close"); time.sleep(1); shot("dopo-foto")
     sh("cmd uimode night yes"); time.sleep(3); home(); time.sleep(3); shot("oggi-scuro"); tap_node(articles()[1]); time.sleep(8); shot("articolo-scuro"); swipe(); swipe(); shot("articolo-scuro-scorso"); sh("cmd uimode night no")
 V0 = ver(); home(); tap("Start reading", wait=6)

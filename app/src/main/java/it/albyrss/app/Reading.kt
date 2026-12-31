@@ -235,7 +235,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
         /** Mostra e salva il testo arrivato, se è davvero l'articolo. */
         suspend fun use(got: Extracted): Boolean {
             val blocks = withContext(Dispatchers.Default) { htmlToBlocks(got.html, a.link) }
-            wall = cookieWall(blocks)
+            wall = got.wall || cookieWall(blocks)
             if (wall || !goodEnough(blocks, feedHtml)) return false
             content = Content(blocks, got.byline, null)
             withContext(Dispatchers.IO) {

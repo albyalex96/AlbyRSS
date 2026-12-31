@@ -182,7 +182,7 @@ object Reddit {
     fun icon(title: String): String? = if (title.startsWith("r/")) icons[title.drop(2).lowercase()] else null
 }
 
-data class Extracted(val title: String, val byline: String, val html: String, val url: String, val image: String? = null)
+data class Extracted(val title: String, val byline: String, val html: String, val url: String, val image: String? = null, val wall: Boolean = false)
 
 /**
  * Una scheda del browser interno. Con [onArticle] fa anche da "lettore": quando la
@@ -256,7 +256,7 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
                             return GeckoResult.fromValue("stop")
                         }
                         "reddit" -> if (onArticle == null) Reddit.seen(ctx, m)
-                        "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html"), m.optString("url"), m.optString("image").ifEmpty { null }))
+                        "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html"), m.optString("url"), m.optString("image").ifEmpty { null }, m.optBoolean("wall")))
                         "empty" -> onArticle?.invoke(null)
                     }
                     return null

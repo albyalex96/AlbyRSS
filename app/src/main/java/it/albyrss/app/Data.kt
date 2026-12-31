@@ -220,7 +220,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
     fun clearPrepared() = writableDatabase.execSQL("UPDATE items SET body = CASE WHEN full IS NULL THEN body END, full = NULL, tried = 0 WHERE read = 0 AND starred = 0")
     fun setLink(id: Long, url: String) = writableDatabase.execSQL("UPDATE items SET link = ? WHERE id = ?", arrayOf<Any>(url, id))
     fun setPhoto(id: Long, page: String?, first: String?) =
-        writableDatabase.execSQL("UPDATE items SET photo = COALESCE(?, CASE WHEN image IS NULL THEN ? END) WHERE id = ?", arrayOf<Any?>(page, first, id))
+        writableDatabase.execSQL("UPDATE items SET photo = COALESCE(?, ?) WHERE id = ?", arrayOf<Any?>(page, first, id))
     fun photo(id: Long): String? = readableDatabase.rawQuery("SELECT COALESCE(photo, image) FROM items WHERE id = ?", arrayOf("$id")).use { if (it.moveToFirst()) it.getString(0) else null }
 
     /** La scelta sui cookie vale per tutto il giornale: gli articoli saltati si possono preparare. */

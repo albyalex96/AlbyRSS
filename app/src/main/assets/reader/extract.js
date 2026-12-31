@@ -127,9 +127,16 @@ function watchReddit(send) {
     return d.body.innerHTML;
   };
 
+  // Il sito lascia leggere solo dopo aver scelto tra cookie e abbonamento: si aspetta la risposta dell'utente.
+  const OR = /(accett|rifiut|consens|accept|reject)[^.]{0,250}(abbon|consentless|subscri)|(abbon|consentless|subscri)[^.]{0,250}(accett|rifiut|consens|accept|reject)/i;
+  const payOrOk = () => [...document.querySelectorAll("div, section, aside, dialog")].some((el) => {
+    const t = el.textContent;
+    return t.length < 6000 && count(t, COOKIE) >= 2 && OR.test(t);
+  });
+
   const extract = () => {
+    if ((waiting || asking()) && payOrOk()) return { type: "article", url: location.href, wall: true, title: "", byline: "", html: "" };
     const doc = document.cloneNode(true);
-    // Molti siti tengono nella pagina un avviso sui cookie invisibile: a scelta fatta non è testo dell'articolo.
     // I menu a comparsa del sito, con le loro miniature, non sono articolo.
     const keep = "article, main, h1";
     const structured = !!document.querySelector("article, main");
@@ -161,7 +168,7 @@ function watchReddit(send) {
       if (lazy) img.setAttribute("src", lazy);
     }
     const og = (document.querySelector('meta[property="og:image"], meta[name="twitter:image"]') || {}).content || "";
-    const image = /^https?:/.test(og) && !/logo|default|placeholder/i.test(og) ? og : "";
+    const image = /^https?:/.test(og) && !/logo|default|placeholder|overlay|branded/i.test(og) ? og : "";
     const a = new Readability(doc).parse();
     return a && a.content
       ? { type: "article", url: location.href, image, title: a.title || "", byline: a.byline || "",
@@ -173,6 +180,7 @@ function watchReddit(send) {
     await send(first);
     // Il sito chiede dei cookie: appena l'utente ha risposto si rilegge la pagina.
     const wall = (r) => {
+      if (r.wall) return true;
       const t = r.html ? (new DOMParser().parseFromString(r.html, "text/html").body.textContent || "").replace(/\s+/g, " ").trim().slice(0, 700) : "";
       return count(t, COOKIE) >= 2 && count(t, ASK) >= 2;
     };
