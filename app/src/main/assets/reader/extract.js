@@ -102,7 +102,7 @@ function watchReddit(send) {
         if (d.listenerId != null) try { api("removeEventListener", 2, exportFunction(() => {}, page), d.listenerId); } catch (_) {}
         done(state);
       }, page));
-      setTimeout(() => done(state), 3000);
+      setTimeout(() => done(state), 8000);
     } catch (_) { done(null); }
   });
   let waiting = (await choice()) === "pending";

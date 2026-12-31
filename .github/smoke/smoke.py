@@ -153,7 +153,10 @@ def ansa():
     ds = [d for d in nodes() if "ansa" in d["text"].lower()]; tap_node(ds[0]); time.sleep(4); shot("ansa-elenco"); tap_node(articles()[0]); time.sleep(16); shot("ansa-testo-1")
     if not tap("Web page", wait=8): return
     time.sleep(15); shot("ansa-pagina"); w, h = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[0])
-    sh(f"input tap {w//2} {int(h*0.775)}"); time.sleep(4); shot("ansa-accettato-4s"); time.sleep(12); shot("ansa-accettato-16s")
+    for k in range(1, 5):
+        if not any(d["text"] == "Text" for d in nodes()): break
+        sh(f"input tap {w//2} {int(h*0.775)}"); time.sleep(5); shot(f"ansa-tocco-{k}")
+    time.sleep(8); shot("ansa-dopo-la-scelta")
     for n in (1, 3):
         home(); tap("Sources"); time.sleep(2); swipe(); tap_node([d for d in nodes() if "ansa" in d["text"].lower()][0]); time.sleep(4); shot(f"ansa-elenco-{n}"); tap_node(articles()[n]); time.sleep(16); shot(f"ansa-altro-{n}"); tap("Web page", wait=12); time.sleep(15); shot(f"ansa-altra-pagina-{n}")
 V0 = ver(); home(); tap("Start reading", wait=6)
