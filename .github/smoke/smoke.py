@@ -213,6 +213,19 @@ def cartelle():
     f = next((d for d in nodes() if "EditText" in d["class"]), None); tap_node(f); sh("input text mont"); time.sleep(2); shot("cerca-icona"); tap("montagna"); time.sleep(2); shot("scelta"); sh("input keyevent 4"); time.sleep(1)
     b = [d for d in nodes() if d["text"] == "Follow"][1]; tap_node(b); time.sleep(8); shot("aggiunta"); home(); tap("Sources"); time.sleep(3); shot("fonti-cartelle"); swipe(); shot("fonti-cartelle-2")
     tap("Edit"); time.sleep(2); shot("modifica"); tap("Viaggi", idx=0); time.sleep(1); shot("modifica-scelta"); tap("Save"); time.sleep(3); shot("spostata"); tap("Icon for Viaggi"); time.sleep(3); shot("cambia"); tap("Automatic"); time.sleep(2); shot("automatica"); tap("Viaggi"); time.sleep(3); shot("oggi-cartella")
+def incolla(u):
+    home(); tap("Sources"); tap("Settings"); time.sleep(2); tap("Extensions", wait=3) or (swipe(), tap("Extensions")); time.sleep(3)
+    f = next((d for d in nodes() if "EditText" in d["class"]), None); tap_node(f); time.sleep(1); sh(f"input text '{u}'"); sh("input keyevent 4"); time.sleep(1)
+    b = [d for d in nodes() if d["text"] == "Install"]; tap_node(b[0])
+def estensioni():
+    incolla("https://github.com/gorhill/uBlock"); time.sleep(12); shot("github-progetto")
+    c = [d for d in nodes() if d["text"].endswith(".xpi")]; print("== SCELTE", [d["text"] for d in c][:6], flush=True)
+    if c: tap_node(c[0]); time.sleep(12); shot("github-scelta")
+    for t in ("Add", "Install", "Allow"):
+        if any(d["text"] == t for d in nodes()) and t != "Install": tap(t); break
+    time.sleep(10); shot("github-installata")
+    incolla("https://gitflic.ru/project/tikhon/gitflic-cli"); time.sleep(25); shot("gitflic-senza-xpi")
+    incolla("https://github.com/gorhill/uBlock/blob/master/README.md"); time.sleep(20); shot("github-senza-file")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -220,7 +233,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("estensioni", estensioni), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

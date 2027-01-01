@@ -1,7 +1,7 @@
 ## Italiano
-- Aggiungendo o modificando una fonte scegli la cartella tra quelle esistenti, o ne crei una nuova
-- Ogni cartella ha la sua icona: si sceglie da sola in base al nome, oppure toccala in Fonti per cambiarla
+- Estensioni da GitHub e GitFlic: incolla il link del progetto, della release o del file e l'app trova il file .xpi
+- Nel browser interno, se una pagina offre un'estensione compare il pulsante Installa
 
 ## English
-- When adding or editing a source, pick one of your folders or create a new one
-- Every folder has its own icon: picked from its name, or tap it in Sources to change it
+- Extensions from GitHub and GitFlic: paste the link of the project, release or file and the app finds the .xpi
+- In the built-in browser, an Install button appears when a page offers an extension

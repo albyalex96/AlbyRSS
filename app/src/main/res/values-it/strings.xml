@@ -107,9 +107,13 @@
     <string name="err_unsigned">Questa estensione non è firmata da Mozilla, quindi il motore di Firefox la rifiuta</string>
     <string name="err_incompatible">Questa estensione non è compatibile con questa versione</string>
     <string name="err_chrome">Le estensioni del Chrome Web Store non si possono installare. Cerca la versione per Firefox.</string>
-    <string name="err_ext_link">Usa una pagina di addons.mozilla.org o un link diretto a un file .xpi</string>
+    <string name="err_ext_link">Usa un link sicuro (https) a un\'estensione, a un progetto GitHub o GitFlic, o a un file .xpi</string>
+    <string name="err_ext_none">In questo link non c\'è nessuna estensione di Firefox (.xpi)</string>
+    <string name="ext_open_page">Non ho trovato il file da solo. Tocca il download del file .xpi nella pagina e lo installo.</string>
+    <string name="ext_choose">Quale file?</string>
+    <string name="ext_found">Estensione di Firefox</string>
     <string name="from_link">Aggiungi da un link</string>
-    <string name="from_link_hint">Pagina di addons.mozilla.org o file .xpi</string>
+    <string name="from_link_hint">Mozilla, GitHub, GitFlic o file .xpi</string>
     <string name="from_file">Carica da un file (.xpi)</string>
     <string name="err_ext_file">Questo file non è un\'estensione di Firefox (.xpi)</string>
     <string name="prefetch">Prepara gli articoli in anticipo</string>
@@ -327,5 +331,10 @@
         <item quantity="one">%d notizia da leggere</item>
         <item quantity="many">%d notizie da leggere</item>
         <item quantity="other">%d notizie da leggere</item>
+    </plurals>
+    <plurals name="ext_files">
+        <item quantity="one">%d file</item>
+        <item quantity="many">%d file tra cui scegliere</item>
+        <item quantity="other">%d file tra cui scegliere</item>
     </plurals>
 </resources>

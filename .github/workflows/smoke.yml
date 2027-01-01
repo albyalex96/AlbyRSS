@@ -26,7 +26,7 @@ jobs:
           B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); java -cp "$B/lib/apksigner.jar" "$GITHUB_WORKSPACE/.github/Lineage.java" ~/.android/debug.keystore t.pem l.bin
           cp "$GITHUB_WORKSPACE/app.apk" "$GITHUB_WORKSPACE/ruotata.apk"; LINEAGE=l.bin bash "$GITHUB_WORKSPACE/.github/sign.sh" t.p12 "$GITHUB_WORKSPACE/ruotata.apk"
           "$B/apksigner" lineage --in "$GITHUB_WORKSPACE/signing/lineage.bin" --print-certs | grep -E 'SHA-256|DN'
-      - run: gh release download v1.2.1 -p '*x86_64.apk' -O old.apk
+      - run: gh release download v1.3.0 -p '*x86_64.apk' -O old.apk
         env: { GH_TOKEN: "${{ github.token }}" }
       - uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -34,6 +34,17 @@ function redditState(doc) {
   }
   return { type: "reddit", logged, icons };
 }
+// File di estensioni collegati nella pagina. GitHub e simili aggiungono i link dopo, senza ricaricare.
+function watchAddons(send) {
+  let last = "[]";
+  const look = () => {
+    const links = [...new Set([...document.querySelectorAll("a[href]")].map((a) => a.href).filter((h) => /\.xpi(?=$|[?#&])/i.test(h)))].slice(0, 60);
+    const now = JSON.stringify(links);
+    if (now !== last) { last = now; send({ type: "addons", links }).catch(() => {}); }
+  };
+  look();
+  if (/(^|\.)(github\.com|gitflic\.ru|gitlab\.com|codeberg\.org)$/.test(location.hostname)) setInterval(look, 1500);
+}
 function watchReddit(send) {
   let last = "";
   const look = () => {
@@ -54,6 +65,7 @@ function watchReddit(send) {
     const canonical = (document.querySelector('link[rel="canonical"]') || {}).href || "";
     if (await send({ type: "hello", url: location.href, feeds, canonical }) === "stop") {
       if (window === top && /(^|\.)reddit\.com$/.test(location.hostname)) watchReddit(send);
+      else if (window === top) watchAddons(send);
       return;
     }
   } catch (e) {

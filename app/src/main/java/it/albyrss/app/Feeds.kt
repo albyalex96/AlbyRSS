@@ -289,7 +289,50 @@ fun addonLink(input: String): AddonLink? {
     if (uri.scheme != "https") return null
     if (host == "chromewebstore.google.com" || host == "chrome.google.com") return AddonLink.Chrome
     if (host == "addons.mozilla.org") Regex("/addon/([^/]+)").find(uri.rawPath.orEmpty())?.let { return AddonLink.Page(it.groupValues[1]) }
-    return if (uri.path.orEmpty().endsWith(".xpi", true)) AddonLink.File(url) else null
+    return if (xpiName(url) != null) AddonLink.File(rawFile(url)) else null
+}
+
+/** Nome del file .xpi a cui punta il link, nel percorso o in un parametro (GitFlic: blob/raw?file=nome.xpi). */
+fun xpiName(url: String): String? {
+    val u = url.substringBefore('#')
+    val parts = listOf(u.substringBefore('?')) + u.substringAfter('?', "").split('&').map { it.substringAfter('=') }
+    return parts.map { try { java.net.URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") } catch (_: Exception) { it } }
+        .firstOrNull { it.endsWith(".xpi", true) }?.trimEnd('/')?.substringAfterLast('/')
+}
+
+/** Dalla pagina che mostra un file al file vero: GitHub, GitFlic, GitLab, Codeberg. */
+private fun rawFile(url: String): String = url
+    .replace(Regex("^(https://(?:www\\.)?github\\.com/[^/]+/[^/]+)/blob/", RegexOption.IGNORE_CASE), "$1/raw/")
+    .replace(Regex("^(https://gitflic\\.ru/project/[^/]+/[^/]+/blob)(?=\\?)", RegexOption.IGNORE_CASE), "$1/raw")
+    .replace(Regex("^(https://[^/]+/.+/-)/blob/", RegexOption.IGNORE_CASE), "$1/raw/")
+    .replace(Regex("^(https://codeberg\\.org/[^/]+/[^/]+)/src/", RegexOption.IGNORE_CASE), "$1/raw/")
+
+/** Pagina di un progetto GitHub o GitFlic; [tag]: la release scelta. */
+class CodeProject(val host: String, val owner: String, val name: String, val tag: String?, val url: String)
+
+fun codeProject(input: String): CodeProject? {
+    val url = input.trim().let { if (it.contains("://")) it else "https://$it" }
+    Regex("^https://(?:www\\.)?github\\.com/([\\w.-]+)/([\\w.-]+?)(?:\\.git)?(?:/([^?#]*))?(?:[?#].*)?$", RegexOption.IGNORE_CASE).find(url)?.let { m ->
+        val (o, n, rest) = m.destructured
+        if (o.lowercase() in setOf("topics", "search", "settings", "marketplace", "orgs", "sponsors")) return null
+        return CodeProject("github.com", o, n, Regex("^releases/(?:tag|expanded_assets)/([^/]+)").find(rest)?.groupValues?.get(1), url)
+    }
+    Regex("^https://gitflic\\.ru/project/([\\w.-]+)/([\\w.-]+)", RegexOption.IGNORE_CASE).find(url)?.let { return CodeProject("gitflic.ru", it.groupValues[1], it.groupValues[2], null, url) }
+    return null
+}
+
+/** I file .xpi collegati in una pagina. */
+fun xpiLinks(html: String, base: String): List<String> = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).findAll(html)
+    .map { resolveUrl(base, it.groupValues[1].replace("&amp;", "&")) }.mapNotNull { (addonLink(it) as? AddonLink.File)?.url }.distinctBy { xpiKey(it) }.toList()
+
+/** GitFlic ripete lo stesso file con e senza commit. */
+private fun xpiKey(url: String) = if (url.startsWith("https://gitflic.ru/") && "file=" in url) url.substringBefore('?') + Regex("[?&]file=([^&]+)").find(url)?.groupValues?.get(1) else url
+
+/** "latest" davanti, poi dalla versione più alta. */
+fun newestFirst(urls: List<String>): List<String> = urls.sortedWith { a, b ->
+    val x = xpiName(a).orEmpty(); val y = xpiName(b).orEmpty()
+    val l = ("latest" in y.lowercase()).compareTo("latest" in x.lowercase())
+    if (l != 0) l else compareVersions(y.replace('-', '.').removeSuffix(".xpi"), x.replace('-', '.').removeSuffix(".xpi"))
 }
 
 /** I risultati di Bing Notizie passano da un reindirizzamento che contiene il link vero. */

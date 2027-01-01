@@ -120,6 +120,20 @@ class FeedsTest {
         assertTrue(searchIcons("calc").any { it.name == "SportsSoccer" }); assertEquals(FOLDER_ICONS, searchIcons(" ")); assertTrue(searchIcons("zzz").isEmpty())
     }
 
+    @Test fun estensioniDaProgetti() {
+        fun f(u: String) = (addonLink(u) as? AddonLink.File)?.url
+        assertEquals("https://github.com/a/b/raw/main/dist/x.xpi", f("https://github.com/a/b/blob/main/dist/x.xpi"))
+        assertEquals("https://gitflic.ru/project/a/b/blob/raw?file=dir%2Fx-1.2.xpi&branch=main", f("https://gitflic.ru/project/a/b/blob?file=dir%2Fx-1.2.xpi&branch=main"))
+        assertEquals("https://gitflic.ru/project/a/b/blob/raw?file=x.xpi&inline=false&commit=abc", f("https://gitflic.ru/project/a/b/blob/raw?file=x.xpi&inline=false&commit=abc"))
+        assertEquals("https://gitlab.com/a/b/-/raw/main/x.xpi", f("https://gitlab.com/a/b/-/blob/main/x.xpi")); assertEquals("https://codeberg.org/a/b/raw/branch/main/x.xpi", f("https://codeberg.org/a/b/src/branch/main/x.xpi"))
+        assertEquals("x-1.2.xpi", xpiName("https://gitflic.ru/project/a/b/blob?file=dir%2Fx-1.2.xpi&branch=main")); assertNull(f("https://gitflic.ru/project/a/b"))
+        codeProject("github.com/gorhill/uBlock")!!.let { assertEquals("gorhill/uBlock", it.owner + "/" + it.name); assertNull(it.tag) }
+        assertEquals("1.60.0", codeProject("https://github.com/gorhill/uBlock/releases/tag/1.60.0")!!.tag); assertNull(codeProject("https://github.com/gorhill")); assertEquals("b", codeProject("https://github.com/a/b.git")!!.name)
+        assertEquals("gitflic.ru", codeProject("https://gitflic.ru/project/a/b/release/123")!!.host); assertNull(codeProject("https://ansa.it/a/b"))
+        val html = """<a href="/project/a/b/blob?file=x-1.9.xpi&amp;branch=main">1</a><a href='/project/a/b/blob?file=x-1.9.xpi&amp;commit=1'>1</a><a href="/project/a/b/blob?file=x-1.10.xpi&amp;branch=main">2</a><a href="/project/a/b/blob?file=x-latest.xpi">3</a><a href="/c">4</a>"""
+        assertEquals(listOf("x-latest.xpi", "x-1.10.xpi", "x-1.9.xpi"), newestFirst(xpiLinks(html, "https://gitflic.ru/project/a/b")).map { xpiName(it) })
+    }
+
     @Test fun stessaPagina() {
         assertTrue(samePage("https://www.ansa.it/a/b.html?x=1#c", "http://ansa.it/a/b.html")); assertTrue(samePage("https://x.it/a/", "https://x.it/a"))
         assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))

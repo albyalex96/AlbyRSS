@@ -88,6 +88,8 @@ private fun Root(m: AppModel) {
     LaunchedEffect(Gecko.openRequest) {
         Gecko.openRequest?.let { Gecko.openRequest = null; Gecko.closePopup(); m.open(Screen.Browser(it)) }
     }
+    // In una pagina è stato toccato il file di un'estensione.
+    LaunchedEffect(Gecko.addonRequest) { Gecko.addonRequest?.let { Gecko.addonRequest = null; m.open(Screen.Extensions(it, auto = true)) } }
     LaunchedEffect(Downloads.changed.intValue) { if (Downloads.changed.intValue > 0) m.refreshFiles() }
     LaunchedEffect(Gecko.changes) { if (Gecko.changes > 0) m.load() }
     BackHandler(enabled = m.stack.size > 1) { m.back() }
@@ -114,7 +116,7 @@ private fun Root(m: AppModel) {
                 Screen.Home -> saved.SaveableStateProvider("home") { HomeScreen(m) }   // conserva il punto dell'elenco
                 is Screen.Add -> AddScreen(m, top.text, top.podcasts)
                 is Screen.Reddit -> RedditScreen(m, top.url)
-                is Screen.Extensions -> ExtensionsScreen(m, top.link)
+                is Screen.Extensions -> ExtensionsScreen(m, top)
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Rules -> RulesScreen(m)
                 Screen.Highlights -> HighlightsScreen(m)

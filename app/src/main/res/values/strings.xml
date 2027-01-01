@@ -107,9 +107,13 @@
     <string name="err_unsigned">This extension is not signed by Mozilla, so the Firefox engine refuses it</string>
     <string name="err_incompatible">This extension is not compatible with this version</string>
     <string name="err_chrome">Chrome Web Store extensions cannot be installed. Look for the Firefox version.</string>
-    <string name="err_ext_link">Use an addons.mozilla.org page or a direct link to an .xpi file</string>
+    <string name="err_ext_link">Use a secure link (https) to an extension, a GitHub or GitFlic project, or an .xpi file</string>
+    <string name="err_ext_none">No Firefox extension (.xpi) found at this link</string>
+    <string name="ext_open_page">I found no file by myself. Tap the .xpi download on the page and I will install it.</string>
+    <string name="ext_choose">Which file?</string>
+    <string name="ext_found">Firefox extension</string>
     <string name="from_link">Add from a link</string>
-    <string name="from_link_hint">addons.mozilla.org page or .xpi file</string>
+    <string name="from_link_hint">Mozilla, GitHub, GitFlic or .xpi file</string>
     <string name="from_file">Load from a file (.xpi)</string>
     <string name="err_ext_file">This file is not a Firefox extension (.xpi)</string>
     <string name="prefetch">Prepare articles in advance</string>
@@ -326,5 +330,9 @@
     <plurals name="unread">
         <item quantity="one">%d article to read</item>
         <item quantity="other">%d articles to read</item>
+    </plurals>
+    <plurals name="ext_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files to choose from</item>
     </plurals>
 </resources>

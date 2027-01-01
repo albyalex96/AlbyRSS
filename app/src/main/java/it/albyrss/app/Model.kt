@@ -19,7 +19,8 @@ sealed interface Screen {
     data object Home : Screen
     data class Add(val text: String = "", val podcasts: Boolean = false) : Screen
     data class Reddit(val url: String) : Screen
-    data class Extensions(val link: String = "") : Screen
+    /** [found]: file tra cui scegliere, trovati in una pagina; [auto]: parte subito, perché il file è stato toccato. */
+    data class Extensions(val link: String = "", val auto: Boolean = false, val found: List<String> = emptyList()) : Screen
     data object Settings : Screen
     data object Rules : Screen
     data object Highlights : Screen
@@ -252,6 +253,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Un link toccato nel testo si apre qui dentro come articolo; il resto nel browser interno. */
     fun openLink(url: String, from: Article) {
+        if (addonLink(url) is AddonLink.File) { open(Screen.Extensions(url, auto = true)); return }
         if (!readable(url) || samePage(url, from.link)) { open(Screen.Browser(url)); return }
         viewModelScope.launch {
             val (a, temporary) = withContext(Dispatchers.IO) { store.linked(url).let { (id, t) -> store.article(id) to t } }

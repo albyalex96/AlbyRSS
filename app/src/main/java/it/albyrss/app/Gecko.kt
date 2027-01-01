@@ -35,6 +35,8 @@ object Gecko {
     var popup by mutableStateOf<GeckoSession?>(null)
     /** Pagina che un'estensione chiede di aprire (opzioni, nuova scheda). */
     var openRequest by mutableStateOf<String?>(null)
+    /** File di un'estensione toccato in una pagina. */
+    var addonRequest by mutableStateOf<String?>(null)
 
     private var reader: WebExtension? = null
     private val onReader = mutableListOf<(WebExtension?) -> Unit>()
@@ -200,6 +202,8 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
     var feeds by mutableStateOf<List<String>>(emptyList()); private set
     /** Google aspetta la scelta sui cookie prima di passare all'articolo. */
     var consent by mutableStateOf(false); private set
+    /** File .xpi collegati nella pagina aperta. */
+    var addons by mutableStateOf<List<String>>(emptyList()); private set
     private var closed = false
 
     // Scheda privata = nessuna estensione dell'utente (solo il nostro lettore vi è ammesso).
@@ -208,6 +212,12 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
             override fun onTitleChange(session: GeckoSession, title: String?) { this@Tab.title = title.orEmpty() }
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) { fullscreen = fullScreen }
             override fun onCrash(session: GeckoSession) { crashed = true }
+            override fun onExternalResponse(session: GeckoSession, response: org.mozilla.geckoview.WebResponse) {
+                // Scaricamento: interessa solo se è un'estensione, anche quando l'indirizzo non lo dice.
+                val name = response.headers.entries.firstOrNull { it.key.equals("content-disposition", true) }?.value.orEmpty()
+                try { response.body?.close() } catch (_: Exception) { }
+                if (interactive && (xpiName(response.uri) != null || name.contains(".xpi", true))) Gecko.addonRequest = response.uri
+            }
             override fun onKill(session: GeckoSession) { crashed = true }
         }
         s.progressDelegate = object : GeckoSession.ProgressDelegate {
@@ -219,8 +229,15 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
                 session: GeckoSession, url: String?, perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>, hasUserGesture: Boolean,
             ) {
                 val u = url.orEmpty()
-                if (u.substringBefore('?').substringBefore('#') != this@Tab.url.substringBefore('?').substringBefore('#')) feeds = emptyList()
+                if (u.substringBefore('?').substringBefore('#') != this@Tab.url.substringBefore('?').substringBefore('#')) { feeds = emptyList(); addons = emptyList() }
                 this@Tab.url = u
+            }
+            override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<org.mozilla.geckoview.AllowOrDeny>? {
+                val file = addonLink(request.uri) as? AddonLink.File
+                // La pagina che mostra il file si può guardare; il file vero si installa.
+                if (!interactive || file == null || file.url != request.uri) return null
+                Gecko.addonRequest = file.url
+                return GeckoResult.fromValue(org.mozilla.geckoview.AllowOrDeny.DENY)
             }
             // Una sola scheda: i link "in nuova finestra" si aprono qui.
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? { session.loadUri(uri); return null }
@@ -254,6 +271,10 @@ class Tab(private val ctx: Context, private val interactive: Boolean = true, pla
                             feeds = (listOfNotNull(youtubeFeed(page), youtubeFeed(m.optString("canonical"))) +
                                 (0 until (a?.length() ?: 0)).map { a!!.getString(it) }).filter { it.startsWith("http") }.distinct()
                             return GeckoResult.fromValue("stop")
+                        }
+                        "addons" -> if (onArticle == null) {
+                            val a = m.optJSONArray("links")
+                            addons = newestFirst(xpiLinks((0 until (a?.length() ?: 0)).joinToString("") { "<a href=\"" + a!!.getString(it).replace("\"", "%22") + "\">" }, url))
                         }
                         "reddit" -> if (onArticle == null) Reddit.seen(ctx, m)
                         "article" -> onArticle?.invoke(Extracted(m.optString("title"), m.optString("byline"), m.optString("html"), m.optString("url"), m.optString("image").ifEmpty { null }, m.optBoolean("wall")))

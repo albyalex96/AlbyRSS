@@ -2,6 +2,7 @@
 
 package it.albyrss.app
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -217,33 +218,61 @@ private fun copyAddon(ctx: Context, uri: Uri): File {
     val out = File(ctx.cacheDir, "extension-${System.nanoTime()}.xpi")
     try {
         (ctx.contentResolver.openInputStream(uri) ?: throw AppError(R.string.err_ext_file)).use { i -> out.outputStream().use { i.copyTo(it) } }
-        val head = String(out.inputStream().use { i -> ByteArray(4).also { i.read(it) } }, Charsets.ISO_8859_1)
-        if (head == "Cr24") throw AppError(R.string.err_chrome)
-        val valid = try { ZipFile(out).use { it.getEntry("manifest.json") != null } } catch (_: IOException) { false }
-        if (!valid) throw AppError(R.string.err_ext_file)
+        Addons.check(out)
         return out
     } catch (e: Exception) { out.delete(); throw if (e is AppError) e else AppError(R.string.err_ext_file) }
 }
 
-/** Dal link incollato all'indirizzo del file da installare. */
-private fun addonFile(input: String): String = when (val l = addonLink(input)) {
-    is AddonLink.File -> l.url
-    is AddonLink.Page -> JSONObject(Http.get("https://addons.mozilla.org/api/v5/addons/addon/${l.slug}/").text)
-        .getJSONObject("current_version").getJSONObject("file").getString("url")
-    AddonLink.Chrome -> throw AppError(R.string.err_chrome)
-    null -> throw AppError(R.string.err_ext_link)
-}
-
 @Composable
-fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions) { pad ->
+fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.extensions) { pad ->
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Addon>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
-    var link by remember { mutableStateOf(initial) }
+    var link by rememberSaveable { mutableStateOf(start.link) }
+    var fromLinkAgain by remember { mutableStateOf<String?>(null) }
+    var choices by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
+    fun fromLink(url: String) {
+        if (busy != null) return
+        busy = "link"; choices = null
+        val done = { err: String? -> busy = null; if (err == null) link = ""; m.message = err ?: m.str(R.string.ext_added) }
+        scope.launch {
+            try {
+                when (val r = withContext(Dispatchers.IO) { Addons.find(ctx, url) }) {
+                    is Addons.Result.Direct -> Gecko.install(ctx, r.url, done = done)
+                    is Addons.Result.Ready -> Gecko.install(ctx, Uri.fromFile(r.file).toString(), WebExtensionController.INSTALLATION_METHOD_FROM_FILE) { err -> r.file.delete(); done(err) }
+                    is Addons.Result.Choose -> { busy = null; choices = r.urls }
+                    is Addons.Result.Scan -> {
+                        // La pagina carica i file da sola: la si apre di nascosto e si guarda che cosa offre.
+                        val tab = Tab(ctx, interactive = false).also { it.load(r.url) }
+                        val found = try { var n = 0; while (tab.addons.isEmpty() && n++ < 100 && !tab.crashed) delay(150); delay(600); tab.addons } finally { tab.close() }
+                        busy = null
+                        if (found.size == 1) fromLinkAgain = found[0] else if (found.isNotEmpty()) choices = found
+                        else { m.message = m.str(R.string.ext_open_page); m.open(Screen.Browser(r.url)) }
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { busy = null; m.message = e.text(ctx) }
+        }
+    }
+    LaunchedEffect(fromLinkAgain) { fromLinkAgain?.let { fromLinkAgain = null; fromLink(it) } }
+    var started by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (start.auto && !started) { started = true; if (start.found.size > 1) choices = start.found else fromLink(start.found.firstOrNull() ?: start.link) } }
+    choices?.let { list ->
+        AlertDialog(
+            onDismissRequest = { choices = null },
+            title = { Text(stringResource(R.string.ext_choose)) },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(list) { u -> Text(xpiName(u) ?: u, Modifier.fillMaxWidth().clickable { fromLink(u) }.padding(vertical = 14.dp)) }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choices = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = "file"
@@ -292,16 +321,7 @@ fun ExtensionsScreen(m: AppModel, initial: String) = Page(m, R.string.extensions
             Section(R.string.from_link)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 OutlinedTextField(link, { link = it }, Modifier.weight(1f), label = { Text(stringResource(R.string.from_link_hint)) }, singleLine = true)
-                Button(enabled = link.isNotBlank() && busy == null, onClick = {
-                    busy = "link"
-                    scope.launch {
-                        try {
-                            val file = withContext(Dispatchers.IO) { addonFile(link) }
-                            Gecko.install(ctx, file) { err -> busy = null; if (err == null) link = ""; m.message = err ?: m.str(R.string.ext_added) }
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { busy = null; m.message = e.text(ctx) }
-                    }
-                }) { Text(stringResource(if (busy == "link") R.string.installing else R.string.install)) }
+                Button(enabled = link.isNotBlank() && busy == null, onClick = { fromLink(link) }) { Text(stringResource(if (busy == "link") R.string.installing else R.string.install)) }
             }
             OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp), enabled = busy == null) {
                 Text(stringResource(if (busy == "file") R.string.installing else R.string.from_file))

@@ -2,6 +2,7 @@
 
 package it.albyrss.app
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.animation.core.animateFloatAsState
@@ -582,6 +583,26 @@ fun BrowserScreen(m: AppModel, start: String) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             GeckoPane(tab.session, Modifier.fillMaxSize().imePadding())
             PageProgress(tab)
+            AddonBar(m, tab, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+/** La pagina offre un'estensione di Firefox: si installa da qui. */
+@Composable
+private fun AddonBar(m: AppModel, tab: Tab, modifier: Modifier) {
+    val p = LocalPalette.current
+    val list = tab.addons
+    AnimatedVisibility(list.isNotEmpty() && !tab.fullscreen, modifier) {
+        Surface(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp), RoundedCornerShape(22.dp), p.deep, Color.White) {
+            Row(Modifier.padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Extension, null, Modifier.size(24.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ext_found), style = MaterialTheme.typography.titleMedium)
+                    Text(if (list.size == 1) xpiName(list[0]).orEmpty() else pluralStringResource(R.plurals.ext_files, list.size, list.size), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.85f))
+                }
+                Button({ m.open(Screen.Extensions(list.singleOrNull() ?: tab.url, auto = true, found = list)) }, colors = brand()) { Text(stringResource(R.string.install)) }
+            }
         }
     }
 }
