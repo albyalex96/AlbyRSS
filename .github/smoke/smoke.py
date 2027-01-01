@@ -211,8 +211,8 @@ def link():
 def cartelle():
     home(); tap("Sources"); tap("Follow something new"); time.sleep(2); shot("aggiungi"); tap("New"); time.sleep(1); sh("input text Viaggi"); time.sleep(2); shot("nuova"); tap("Choose the icon"); time.sleep(3); shot("icone")
     f = next((d for d in nodes() if "EditText" in d["class"]), None); tap_node(f); sh("input text mont"); time.sleep(2); shot("cerca-icona"); tap("montagna"); time.sleep(2); shot("scelta"); sh("input keyevent 4"); time.sleep(1)
-    b = next((d for d in nodes() if d["text"] == "Follow" and box(d)[1] > 900), None) or [d for d in nodes() if d["text"] == "Follow"][-1]; tap_node(b); time.sleep(8); shot("aggiunta"); home(); tap("Sources"); time.sleep(3); shot("fonti-cartelle"); swipe(); shot("fonti-cartelle-2")
-    tap("Edit"); time.sleep(2); shot("modifica"); tap("Cancel"); tap("Icon for Viaggi"); time.sleep(3); shot("cambia"); tap("Automatic"); time.sleep(2); shot("automatica"); tap("Viaggi"); time.sleep(3); shot("oggi-cartella")
+    b = [d for d in nodes() if d["text"] == "Follow"][1]; tap_node(b); time.sleep(8); shot("aggiunta"); home(); tap("Sources"); time.sleep(3); shot("fonti-cartelle"); swipe(); shot("fonti-cartelle-2")
+    tap("Edit"); time.sleep(2); shot("modifica"); tap("Viaggi", idx=0); time.sleep(1); shot("modifica-scelta"); tap("Save"); time.sleep(3); shot("spostata"); tap("Icon for Viaggi"); time.sleep(3); shot("cambia"); tap("Automatic"); time.sleep(2); shot("automatica"); tap("Viaggi"); time.sleep(3); shot("oggi-cartella")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
