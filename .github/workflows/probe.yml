@@ -1,0 +1,17 @@
+name: Sonda
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          UA="Mozilla/5.0 (Android 13; Mobile; rv:148.0) Gecko/148.0 Firefox/148.0"; B=https://gitflic.ru/project/tikhon/gitflic-cli
+          for u in "$B" "$B/release" "$B/release?page=0" "$B/blob?file=README.md" "$B/blob/raw?file=README.md" "$B/file"; do
+            echo "=== $u"; curl -sL -m 30 -A "$UA" -o p.html -w '%{http_code} %{content_type} %{size_download} %{url_effective}\n' "$u" || true
+            grep -oE '(href|src|action|data-[a-z-]+)="[^"]*(release|blob|raw|download|file)[^"]*"' p.html | sort -u | head -40 || true
+          done
+          echo "=== API"; curl -s -m 20 -w '\n%{http_code}\n' "https://api.gitflic.ru/project/tikhon/gitflic-cli/release" | head -c 1500 || true
+          S=$(grep -oE 'href="/project/tikhon/gitflic-cli/release/[^"]+"' p.html | head -1 || true); curl -sL -m 30 -A "$UA" "$B/release" -o r.html || true
+          for s in $(grep -oE '/project/tikhon/gitflic-cli/release/[a-zA-Z0-9-]+' r.html | sort -u | head -2); do echo "=== $s"; curl -sL -m 30 -A "$UA" "https://gitflic.ru$s" -o s.html -w '%{http_code}\n' || true; grep -oE '(href|data-[a-z-]+)="[^"]*(release|download|file)[^"]*"' s.html | sort -u | head -30 || true; done
