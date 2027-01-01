@@ -227,6 +227,21 @@ def estensioni():
     time.sleep(10); shot("github-installata")
     incolla("https://gitflic.ru/project/tikhon/gitflic-cli"); time.sleep(2); shot("gitflic-cerca"); time.sleep(24); shot("gitflic-senza-xpi")
     incolla("https://github.com/gorhill/uBlock/blob/master/README.md"); time.sleep(20); shot("github-senza-file")
+def prova(nome, c, t=25):
+    try: r = subprocess.run(["adb", "shell", c], capture_output=True, timeout=t).stdout.decode("utf8", "replace")
+    except subprocess.TimeoutExpired: r = "TEMPO SCADUTO"
+    print("==", nome, r.strip()[:1500], flush=True)
+def gitflic():
+    incolla("https://gitflic.ru/project/tikhon/gitflic-cli")
+    for k in range(9):
+        time.sleep(5); t0 = time.time(); prova(f"T{k*5+5}", "dumpsys activity activities | grep -m1 mResumed; top -b -n 1 -m 6 | tail -6")
+        print("==   secondi", round(time.time() - t0, 1), flush=True)
+    prova("LOG", "logcat -d -t 400 | grep -iE 'gecko|albyrss|anr|lowmemory|lmkd|EGL|SurfaceFlinger' | tail -25", 40)
+    try: shot("gitflic-pagina")
+    except Exception as e: print("== FOTO", repr(e)[:80], flush=True)
+def aggest():
+    incolla("https://github.com/gorhill/uBlock/releases/tag/1.78.0"); time.sleep(14); shot("vecchia"); tap("Allow"); time.sleep(10); shot("vecchia-installata")
+    tap("Update now"); time.sleep(3); shot("aggiorno"); time.sleep(40); shot("aggiornata"); tap("Update now"); time.sleep(20); shot("gia-aggiornata")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -234,7 +249,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("estensioni", estensioni), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("aggest", aggest), ("gitflic", gitflic), ("estensioni", estensioni), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

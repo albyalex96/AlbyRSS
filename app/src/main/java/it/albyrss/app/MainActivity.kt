@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Gli stati condivisi nascono qui, sul thread principale e prima di disegnare: se li
         // creasse per primo un lavoro in sottofondo, Compose potrebbe leggerli troppo presto.
-        Downloads.changed.intValue; Downloads.progress.size; Audio.track; Gecko.changes; Prefetch.active.size; Updater.step
+        Downloads.changed.intValue; Downloads.progress.size; Audio.track; Gecko.changes; Prefetch.active.size; Updater.step; Addons.updating
         model.stack.size
         Reddit.load(applicationContext)
         if (savedInstanceState == null) Updater.opened(applicationContext, model.firstRun)
@@ -87,6 +87,13 @@ private fun Root(m: AppModel) {
     // Un'estensione chiede di aprire una pagina.
     LaunchedEffect(Gecko.openRequest) {
         Gecko.openRequest?.let { Gecko.openRequest = null; Gecko.closePopup(); m.open(Screen.Browser(it)) }
+    }
+    // Estensioni: controllo quotidiano, quando l'app è aperta da un po'.
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(20_000)
+        val r = try { Addons.daily(app) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+        if (r != null && r.updated.isNotEmpty()) m.message = m.str(R.string.ext_updated, r.updated.joinToString())
     }
     // In una pagina è stato toccato il file di un'estensione.
     LaunchedEffect(Gecko.addonRequest) { Gecko.addonRequest?.let { Gecko.addonRequest = null; m.open(Screen.Extensions(it, auto = true)) } }

@@ -11,7 +11,7 @@ import org.json.JSONObject
 object Backup {
     private const val KIND = "albyrss-backup"
     // Impostazioni ammesse, con il tipo atteso: un file altrui non può scrivere altro.
-    private val BOOLS = listOf("unreadOnly", "useExtensions", "serif", "hideDuplicates", "briefing", "markWord", "autoUpdate")
+    private val BOOLS = listOf("unreadOnly", "useExtensions", "serif", "hideDuplicates", "briefing", "markWord", "autoUpdate", "autoExtensions")
     private val INTS = listOf("style", "theme", "textSize", "syncMinutes", "prefetch", "prefetchCount", "accent", "briefingAt", "keepUnread")
     private val ITEM = listOf("guid", "title", "link", "summary", "html", "full", "image", "author", "published", "read", "starred", "audio", "duration", "position")
 

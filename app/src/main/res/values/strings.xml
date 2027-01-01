@@ -326,6 +326,13 @@
     <string name="icons_culture">Culture and leisure</string>
     <string name="icons_life">Everyday life</string>
     <string name="icons_other">Other</string>
+    <string name="ext_auto">Update extensions automatically</string>
+    <string name="ext_auto_body">Once a day on Wi-Fi, when you open the app</string>
+    <string name="ext_update">Update now</string>
+    <string name="ext_updating">Checking…</string>
+    <string name="ext_updated">Updated: %1$s</string>
+    <string name="ext_uptodate">All extensions are up to date</string>
+    <string name="ext_update_failed">Could not check: %1$s</string>
     <string name="ext_added">Extension installed</string>
     <plurals name="unread">
         <item quantity="one">%d article to read</item>

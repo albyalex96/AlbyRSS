@@ -326,6 +326,13 @@
     <string name="icons_culture">Cultura e tempo libero</string>
     <string name="icons_life">Vita quotidiana</string>
     <string name="icons_other">Altro</string>
+    <string name="ext_auto">Aggiorna le estensioni da sole</string>
+    <string name="ext_auto_body">Una volta al giorno con il Wi-Fi, quando apri l\'app</string>
+    <string name="ext_update">Aggiorna ora</string>
+    <string name="ext_updating">Controllo…</string>
+    <string name="ext_updated">Aggiornate: %1$s</string>
+    <string name="ext_uptodate">Tutte le estensioni sono aggiornate</string>
+    <string name="ext_update_failed">Non è stato possibile controllare: %1$s</string>
     <string name="ext_added">Estensione installata</string>
     <plurals name="unread">
         <item quantity="one">%d notizia da leggere</item>

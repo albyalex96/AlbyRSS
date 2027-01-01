@@ -134,6 +134,15 @@ class FeedsTest {
         assertEquals(listOf("x-latest.xpi", "x-1.10.xpi", "x-1.9.xpi"), newestFirst(xpiLinks(html, "https://gitflic.ru/project/a/b")).map { xpiName(it) })
     }
 
+    @Test fun aggiornamentoEstensioni() {
+        val g = "https://gitflic.ru/project/a/b/blob/raw?file="
+        assertEquals("https://gitflic.ru/project/a/b", addonHome(g + "x-1.2.xpi")); assertEquals("https://github.com/a/b", addonHome("https://github.com/a/b/releases/tag/1")); assertNull(addonHome("https://z.it/x.xpi"))
+        val files = listOf(g + "x-1.2.xpi", g + "x-1.10.xpi", g + "altra-9.0.xpi")
+        assertEquals(g + "x-1.10.xpi", sameAddon(files, g + "x-1.2.xpi")); assertEquals(g + "x-latest.xpi", sameAddon(files + (g + "x-latest.xpi"), g + "x-1.2.xpi"))
+        assertNull(sameAddon(files, g + "terza-1.xpi")); assertEquals("https://z.it/n.xpi", sameAddon(listOf("https://z.it/n.xpi"), "https://z.it/o.xpi"))
+        assertEquals("u/uBlock0_1.78.2.firefox.signed.xpi", sameAddon(listOf("u/uBlock0_1.78.2.firefox.signed.xpi"), "u/uBlock0_1.77.0.firefox.signed.xpi"))
+    }
+
     @Test fun stessaPagina() {
         assertTrue(samePage("https://www.ansa.it/a/b.html?x=1#c", "http://ansa.it/a/b.html")); assertTrue(samePage("https://x.it/a/", "https://x.it/a"))
         assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))

@@ -32,6 +32,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -232,10 +233,12 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
     var retry by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
     var link by rememberSaveable { mutableStateOf(start.link) }
+    var origin by remember { mutableStateOf(start.link) }
     var fromLinkAgain by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf<List<String>?>(null) }
     val scope = rememberCoroutineScope()
-    fun fromLink(url: String) {
+    /** [from]: il link da cui si è partiti, utile per cercare gli aggiornamenti. */
+    fun fromLink(url: String, from: String = url) {
         if (busy != null) return
         busy = "link"; choices = null
         val done = { err: String? -> busy = null; if (err == null) link = ""; m.message = err ?: m.str(R.string.ext_added) }
@@ -243,13 +246,12 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
             try {
                 when (val r = withContext(Dispatchers.IO) { Addons.find(ctx, url) }) {
                     is Addons.Result.Direct -> Gecko.install(ctx, r.url, done = done)
-                    is Addons.Result.Ready -> Gecko.install(ctx, Uri.fromFile(r.file).toString(), WebExtensionController.INSTALLATION_METHOD_FROM_FILE) { err -> r.file.delete(); done(err) }
-                    is Addons.Result.Choose -> { busy = null; choices = r.urls }
+                    is Addons.Result.Ready -> Gecko.install(ctx, Uri.fromFile(r.file).toString(), WebExtensionController.INSTALLATION_METHOD_FROM_FILE, { e -> Addons.remember(ctx, e.id, from, r.url) }) { err -> r.file.delete(); done(err) }
+                    is Addons.Result.Choose -> { busy = null; origin = from; choices = r.urls }
                     is Addons.Result.Scan -> {
                         // La pagina carica i file da sola: la si apre di nascosto e si guarda che cosa offre.
-                        val tab = Tab(ctx, interactive = false).also { it.load(r.url) }
-                        val found = try { var n = 0; while (tab.addons.isEmpty() && n++ < 100 && !tab.crashed) delay(150); delay(600); tab.addons } finally { tab.close() }
-                        busy = null
+                        val found = Addons.scan(ctx, r.url)
+                        busy = null; origin = from
                         if (found.size == 1) fromLinkAgain = found[0] else if (found.isNotEmpty()) choices = found
                         else { m.message = m.str(R.string.ext_open_page); m.open(Screen.Browser(r.url)) }
                     }
@@ -258,7 +260,7 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
             catch (e: Exception) { busy = null; m.message = e.text(ctx) }
         }
     }
-    LaunchedEffect(fromLinkAgain) { fromLinkAgain?.let { fromLinkAgain = null; fromLink(it) } }
+    LaunchedEffect(fromLinkAgain) { fromLinkAgain?.let { fromLinkAgain = null; fromLink(it, origin) } }
     var started by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (start.auto && !started) { started = true; if (start.found.size > 1) choices = start.found else fromLink(start.found.firstOrNull() ?: start.link) } }
     choices?.let { list ->
@@ -267,7 +269,7 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
             title = { Text(stringResource(R.string.ext_choose)) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(list) { u -> Text(xpiName(u) ?: u, Modifier.fillMaxWidth().clickable { fromLink(u) }.padding(vertical = 14.dp)) }
+                    items(list) { u -> Text(xpiName(u) ?: u, Modifier.fillMaxWidth().clickable { fromLink(u, origin) }.padding(vertical = 14.dp)) }
                 }
             },
             confirmButton = { TextButton(onClick = { choices = null }) { Text(stringResource(R.string.cancel)) } },
@@ -306,7 +308,10 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
         items(Gecko.extensions, key = { "in/" + it.id }) { e ->
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(e.metaData.name ?: e.id, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                    Column(Modifier.weight(1f)) {
+                        Text(e.metaData.name ?: e.id, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.version_n, e.metaData.version), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Switch(e.metaData.enabled, { Gecko.setEnabled(ctx, e, it) })
                 }
                 Row {
@@ -315,6 +320,27 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
                     TextButton(onClick = { removing = e }) { Text(stringResource(R.string.remove), color = MaterialTheme.colorScheme.error) }
                 }
                 HorizontalDivider()
+            }
+        }
+        if (Gecko.extensions.isNotEmpty()) item {
+            var auto by remember { mutableStateOf(Addons.auto(ctx)) }
+            Row(Modifier.fillMaxWidth().clickable { auto = !auto; Addons.setAuto(ctx, auto) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ext_auto))
+                    Text(stringResource(R.string.ext_auto_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(auto, { auto = it; Addons.setAuto(ctx, it) })
+            }
+            Button({
+                scope.launch {
+                    val r = try { Addons.update(ctx) } catch (e: CancellationException) { throw e } catch (_: Exception) { m.message = m.str(R.string.load_error); null } ?: return@launch
+                    m.message = listOfNotNull(
+                        if (r.updated.isNotEmpty()) m.str(R.string.ext_updated, r.updated.joinToString()) else if (r.failed.isEmpty()) m.str(R.string.ext_uptodate) else null,
+                        if (r.failed.isNotEmpty()) m.str(R.string.ext_update_failed, r.failed.joinToString()) else null).joinToString(". ")
+                }
+            }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), enabled = !Addons.updating && busy == null, colors = brand()) {
+                if (Addons.updating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp))
+                Text(stringResource(if (Addons.updating) R.string.ext_updating else R.string.ext_update), Modifier.padding(start = 10.dp))
             }
         }
         item {

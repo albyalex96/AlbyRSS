@@ -321,6 +321,15 @@ fun codeProject(input: String): CodeProject? {
     return null
 }
 
+/** Indirizzo del progetto GitHub o GitFlic a cui appartiene un link. */
+fun addonHome(url: String): String? = codeProject(url)?.let { if (it.host == "github.com") "https://github.com/${it.owner}/${it.name}" else "https://gitflic.ru/project/${it.owner}/${it.name}" }
+
+/** Tra i file di un progetto, il più recente della stessa estensione: conta il nome senza la versione. */
+fun sameAddon(urls: List<String>, last: String): String? {
+    fun stem(u: String) = xpiName(u).orEmpty().lowercase().removeSuffix(".xpi").replace(Regex("latest|[vb]?\\d+|rc|beta|[^\\p{L}]"), "")
+    return newestFirst(urls.filter { stem(it) == stem(last) }).firstOrNull() ?: urls.singleOrNull()
+}
+
 /** I file .xpi collegati in una pagina. */
 fun xpiLinks(html: String, base: String): List<String> = Regex("href\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).findAll(html)
     .map { resolveUrl(base, it.groupValues[1].replace("&amp;", "&")) }.mapNotNull { (addonLink(it) as? AddonLink.File)?.url }.distinctBy { xpiKey(it) }.toList()

@@ -49,6 +49,9 @@ object Gecko {
             override fun onInstallPromptRequest(
                 extension: WebExtension, permissions: Array<String>, origins: Array<String>, dataCollectionPermissions: Array<String>,
             ): GeckoResult<WebExtension.PermissionPromptResponse> {
+                val old = extensions.find { it.id == extension.id }?.metaData
+                if (extension.id in Addons.quiet && old != null && old.requiredPermissions.toList().containsAll(permissions.toList()) && old.requiredOrigins.toList().containsAll(origins.toList()))
+                    return GeckoResult.fromValue(WebExtension.PermissionPromptResponse(true, false, false))
                 val r = GeckoResult<WebExtension.PermissionPromptResponse>()
                 show(extension, permissions, origins, dataCollectionPermissions) { ok -> r.complete(WebExtension.PermissionPromptResponse(ok, false, false)) }
                 return r
@@ -125,9 +128,9 @@ object Gecko {
         }, {})
     }
 
-    fun install(ctx: Context, url: String, method: String = WebExtensionController.INSTALLATION_METHOD_MANAGER, done: (String?) -> Unit) {
+    fun install(ctx: Context, url: String, method: String = WebExtensionController.INSTALLATION_METHOD_MANAGER, added: (WebExtension) -> Unit = {}, done: (String?) -> Unit) {
         runtime(ctx).webExtensionController.install(url, method).accept(
-            { changed(ctx); reload(); done(null) },
+            { e -> if (e != null) added(e); changed(ctx); reload(); done(null) },
             { e ->
                 val code = (e as? WebExtension.InstallException)?.code
                 done(ctx.getString(when (code) {
@@ -146,6 +149,8 @@ object Gecko {
         val app = ctx.applicationContext
         Thread { Store.get(app).clearPrepared(); android.os.Handler(android.os.Looper.getMainLooper()).post { changes++ } }.start()
     }
+
+    fun updated(ctx: Context) { changed(ctx); reload() }
 
     fun setEnabled(ctx: Context, e: WebExtension, on: Boolean) {
         val c = _runtime?.webExtensionController ?: return
