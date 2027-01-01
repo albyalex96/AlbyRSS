@@ -123,7 +123,15 @@ object Addons {
     var updating by mutableStateOf(false); private set
     /** Estensioni in aggiornamento: se i permessi non aumentano non serve una nuova conferma. */
     val quiet = mutableSetOf<String>()
-    class Outcome(val updated: List<String>, val failed: List<String>)
+    /** [waiting]: scaricate, ma l'estensione chiede di essere sostituita solo al prossimo avvio (uBlock Origin fa così). */
+    class Outcome(val updated: List<String>, val waiting: List<String>, val failed: List<String>)
+    private fun postponed(e: Throwable) = (e as? WebExtension.InstallException)?.code == WebExtension.InstallException.ErrorCodes.ERROR_POSTPONED
+
+    fun restart(ctx: Context) {
+        val i = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)?.component ?: return
+        ctx.startActivity(android.content.Intent.makeRestartActivityTask(i))
+        Runtime.getRuntime().exit(0)
+    }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("addons", 0)
     fun auto(ctx: Context) = ctx.getSharedPreferences("settings", 0).getBoolean("autoExtensions", true)
@@ -148,21 +156,23 @@ object Addons {
         updating = true
         try {
             val c = Gecko.runtime(ctx).webExtensionController
-            val updated = mutableListOf<String>(); val failed = mutableListOf<String>()
+            val updated = mutableListOf<String>(); val waiting = mutableListOf<String>(); val failed = mutableListOf<String>()
             for (e in c.list().await().orEmpty().filter { !it.isBuiltIn }) {
                 val name = e.metaData.name ?: e.id
                 quiet += e.id
                 try {
                     // Prima la via dell'autore o del catalogo Mozilla, poi il progetto da cui è stata presa.
-                    val official = try { c.update(e).await() } catch (x: CancellationException) { throw x } catch (_: Exception) { null }
+                    val official = try { c.update(e).await() } catch (x: CancellationException) { throw x } catch (x: Exception) { if (postponed(x)) throw x; null }
                     val fresh = official != null && compareVersions(official.metaData.version, e.metaData.version) > 0
                     if (fresh || fromSource(ctx, c, e)) updated += name
                 } catch (x: CancellationException) { throw x }
-                catch (_: Exception) { failed += name } finally { quiet -= e.id }
+                catch (x: Exception) {
+                    if (postponed(x)) waiting += name else { failed += name; android.util.Log.w("AlbyRSS", "Estensione non aggiornata: ${e.id}", x) }
+                } finally { quiet -= e.id }
             }
             prefs(ctx).edit().putLong("checked", System.currentTimeMillis()).apply()
             if (updated.isNotEmpty()) Gecko.updated(ctx)
-            return Outcome(updated, failed)
+            return Outcome(updated, waiting, failed)
         } finally { updating = false }
     }
 
@@ -178,7 +188,8 @@ object Addons {
         val file = withContext(Dispatchers.IO) { (fetch(ctx, url) as? Result.Ready)?.file } ?: return false
         try {
             val (id, version) = withContext(Dispatchers.IO) { identity(file) }
-            if (id != null && id != e.id || compareVersions(version, e.metaData.version) <= 0) return false
+            if (id != null && id != e.id) return false
+            if (compareVersions(version, e.metaData.version) <= 0) { prefs(ctx).edit().putString("file/${e.id}", url).apply(); return false }
             val done = c.install(android.net.Uri.fromFile(file).toString(), WebExtensionController.INSTALLATION_METHOD_FROM_FILE).await() ?: return false
             prefs(ctx).edit().putString("file/${e.id}", url).apply()
             return done.id == e.id

@@ -324,6 +324,12 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
         }
         if (Gecko.extensions.isNotEmpty()) item {
             var auto by remember { mutableStateOf(Addons.auto(ctx)) }
+            var waiting by remember { mutableStateOf<String?>(null) }
+            waiting?.let { names ->
+                AlertDialog(onDismissRequest = { waiting = null }, title = { Text(stringResource(R.string.ext_ready)) }, text = { Text(stringResource(R.string.ext_ready_body, names)) },
+                    confirmButton = { TextButton({ Addons.restart(ctx) }) { Text(stringResource(R.string.ext_restart)) } },
+                    dismissButton = { TextButton({ waiting = null }) { Text(stringResource(R.string.ext_later)) } })
+            }
             Row(Modifier.fillMaxWidth().clickable { auto = !auto; Addons.setAuto(ctx, auto) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.ext_auto))
@@ -335,8 +341,9 @@ fun ExtensionsScreen(m: AppModel, start: Screen.Extensions) = Page(m, R.string.e
                 scope.launch {
                     val r = try { Addons.update(ctx) } catch (e: CancellationException) { throw e } catch (_: Exception) { m.message = m.str(R.string.load_error); null } ?: return@launch
                     m.message = listOfNotNull(
-                        if (r.updated.isNotEmpty()) m.str(R.string.ext_updated, r.updated.joinToString()) else if (r.failed.isEmpty()) m.str(R.string.ext_uptodate) else null,
-                        if (r.failed.isNotEmpty()) m.str(R.string.ext_update_failed, r.failed.joinToString()) else null).joinToString(". ")
+                        if (r.updated.isNotEmpty()) m.str(R.string.ext_updated, r.updated.joinToString()) else if (r.failed.isEmpty() && r.waiting.isEmpty()) m.str(R.string.ext_uptodate) else null,
+                        if (r.failed.isNotEmpty()) m.str(R.string.ext_update_failed, r.failed.joinToString()) else null).joinToString(". ").ifEmpty { null }
+                    if (r.waiting.isNotEmpty()) waiting = r.waiting.joinToString()
                 }
             }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), enabled = !Addons.updating && busy == null, colors = brand()) {
                 if (Addons.updating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp))

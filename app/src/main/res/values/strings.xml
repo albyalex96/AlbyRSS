@@ -342,4 +342,8 @@
         <item quantity="one">%d file</item>
         <item quantity="other">%d files to choose from</item>
     </plurals>
+    <string name="ext_ready">Update ready</string>
+    <string name="ext_ready_body">%1$s will be updated the next time the app starts.</string>
+    <string name="ext_restart">Restart now</string>
+    <string name="ext_later">Later</string>
 </resources>

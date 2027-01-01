@@ -241,7 +241,8 @@ def gitflic():
     except Exception as e: print("== FOTO", repr(e)[:80], flush=True)
 def aggest():
     incolla("https://github.com/gorhill/uBlock/releases/tag/1.78.0"); time.sleep(14); shot("vecchia"); tap("Allow"); time.sleep(10); shot("vecchia-installata")
-    tap("Update now"); time.sleep(3); shot("aggiorno"); time.sleep(40); shot("aggiornata"); tap("Update now"); time.sleep(20); shot("gia-aggiornata")
+    tap("Update now"); time.sleep(3); time.sleep(25); shot("pronta"); tap("Restart now"); time.sleep(15); shot("riavviata")
+    incolla("https://github.com/gorhill/uBlock/blob/master/README.md"); time.sleep(6); shot("versione"); tap("Update now"); time.sleep(20); shot("gia-aggiornata")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0

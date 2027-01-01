@@ -344,4 +344,8 @@
         <item quantity="many">%d file tra cui scegliere</item>
         <item quantity="other">%d file tra cui scegliere</item>
     </plurals>
+    <string name="ext_ready">Aggiornamento pronto</string>
+    <string name="ext_ready_body">%1$s si aggiorna al prossimo avvio dell\'app.</string>
+    <string name="ext_restart">Riavvia ora</string>
+    <string name="ext_later">Più tardi</string>
 </resources>
