@@ -218,13 +218,14 @@ def incolla(u):
     f = next((d for d in nodes() if "EditText" in d["class"]), None); tap_node(f); time.sleep(1); sh(f"input text '{u}'"); sh("input keyevent 4"); time.sleep(1)
     b = [d for d in nodes() if d["text"] == "Install"]; tap_node(b[0])
 def estensioni():
+    incolla("https://gitflic.ru/project/tikhon/gitflic-cli/blob/raw?file=LICENSE"); time.sleep(5); shot("gitflic-file-diretto")
     incolla("https://github.com/gorhill/uBlock"); time.sleep(12); shot("github-progetto")
     c = [d for d in nodes() if d["text"].endswith(".xpi")]; print("== SCELTE", [d["text"] for d in c][:6], flush=True)
     if c: tap_node(c[0]); time.sleep(12); shot("github-scelta")
     for t in ("Add", "Install", "Allow"):
         if any(d["text"] == t for d in nodes()) and t != "Install": tap(t); break
     time.sleep(10); shot("github-installata")
-    incolla("https://gitflic.ru/project/tikhon/gitflic-cli"); time.sleep(25); shot("gitflic-senza-xpi")
+    incolla("https://gitflic.ru/project/tikhon/gitflic-cli"); time.sleep(2); shot("gitflic-cerca"); time.sleep(24); shot("gitflic-senza-xpi")
     incolla("https://github.com/gorhill/uBlock/blob/master/README.md"); time.sleep(20); shot("github-senza-file")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():

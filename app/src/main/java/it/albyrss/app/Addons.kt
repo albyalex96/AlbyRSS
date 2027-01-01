@@ -1,7 +1,6 @@
 package it.albyrss.app
 
 import android.content.Context
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -30,6 +29,7 @@ object Addons {
                 val found = try { github(p) } catch (e: Exception) { if ((e as? AppError)?.args?.firstOrNull() == 404) throw AppError(R.string.err_ext_none); return Result.Scan(p.url) }
                 return one(ctx, found)
             }
+            return Result.Scan(p.url) // GitFlic aggiunge i file a pagina caricata
         }
         val url = input.trim().let { if (it.contains("://")) it else "https://$it" }
         if (!url.startsWith("https://")) throw AppError(R.string.err_ext_link)
@@ -44,14 +44,18 @@ object Addons {
 
     /** L'ultima release con un file .xpi; se non ce ne sono, i file .xpi dentro il progetto. */
     private fun github(p: CodeProject): List<String> {
-        val api = "https://api.github.com/repos/${p.owner}/${p.name}"
-        fun files(r: JSONObject): List<String> = r.getJSONArray("assets").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.getString("name").endsWith(".xpi", true) }.map { it.getString("browser_download_url") }
-        if (p.tag != null) return files(JSONObject(Http.get("$api/releases/tags/${p.tag}").text))
-        val all = JSONArray(Http.get("$api/releases?per_page=20").text).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-        all.sortedBy { it.optBoolean("prerelease") }.map(::files).firstOrNull { it.isNotEmpty() }?.let { return it }
-        val tree = JSONObject(Http.get("$api/git/trees/HEAD?recursive=1").text).getJSONArray("tree")
+        val site = "https://github.com/${p.owner}/${p.name}"
+        // Le pagine del sito, non l'API: quella ha un limite per rete, facile da superare col cellulare.
+        fun files(tag: String) = try { Http.get("$site/releases/expanded_assets/$tag").let { xpiLinks(it.text, it.url) } } catch (_: AppError) { emptyList() }
+        if (p.tag != null) return files(p.tag)
+        val latest = try { Http.get("$site/releases/latest").url.substringAfter("/releases/tag/", "").ifEmpty { null } } catch (_: AppError) { null }
+        latest?.let(::files)?.takeIf { it.isNotEmpty() }?.let { return it }
+        // Solo versioni di prova, oppure l'ultima non ha file: si guardano le più recenti.
+        val feed = Http.get("$site/releases.atom").text
+        for (tag in Regex("/releases/tag/([^\"<?#]+)").findAll(feed).map { it.groupValues[1] }.distinct().filter { it != latest }.take(5)) files(tag).takeIf { it.isNotEmpty() }?.let { return it }
+        val tree = JSONObject(Http.get("https://api.github.com/repos/${p.owner}/${p.name}/git/trees/HEAD?recursive=1").text).getJSONArray("tree")
         return (0 until tree.length()).map { tree.getJSONObject(it).getString("path") }.filter { it.endsWith(".xpi", true) }
-            .map { "https://github.com/${p.owner}/${p.name}/raw/HEAD/" + it.split('/').joinToString("/") { s -> android.net.Uri.encode(s) } }
+            .map { "$site/raw/HEAD/" + it.split('/').joinToString("/") { s -> android.net.Uri.encode(s) } }
     }
 
     private const val MAX = 80L * 1024 * 1024
