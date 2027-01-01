@@ -355,4 +355,5 @@
     <string name="tr_pack_body">To translate on your phone, download once: %1$s (about %2$d MB).</string>
     <string name="tr_loading">Downloading the language pack…</string>
     <string name="tr_from">Translated from %1$s by Google Translate, on your phone</string>
+    <string name="tr_get">Download</string>
 </resources>

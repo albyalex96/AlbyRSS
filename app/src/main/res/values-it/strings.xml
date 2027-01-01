@@ -357,4 +357,5 @@
     <string name="tr_pack_body">Per tradurre sul telefono va scaricato una volta sola: %1$s (circa %2$d MB).</string>
     <string name="tr_loading">Scarico il pacchetto lingua…</string>
     <string name="tr_from">Tradotto dalla lingua %1$s con Google Traduttore, sul telefono</string>
+    <string name="tr_get">Scarica</string>
 </resources>

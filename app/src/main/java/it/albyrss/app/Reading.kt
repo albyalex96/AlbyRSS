@@ -320,7 +320,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
     packs?.let { (from, need) ->
         AlertDialog(onDismissRequest = { packs = null }, title = { Text(stringResource(R.string.tr_pack)) },
             text = { Text(stringResource(R.string.tr_pack_body, need.joinToString { Translate.name(ctx, it) }, need.size * 30)) },
-            confirmButton = { TextButton({ packs = null; translate(from, need) }) { Text(stringResource(R.string.download)) } },
+            confirmButton = { TextButton({ packs = null; translate(from, need) }) { Text(stringResource(R.string.tr_get)) } },
             dismissButton = { TextButton({ packs = null }) { Text(stringResource(R.string.cancel)) } })
     }
 
