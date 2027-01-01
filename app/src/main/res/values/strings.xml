@@ -346,4 +346,13 @@
     <string name="ext_ready_body">%1$s will be updated the next time the app starts.</string>
     <string name="ext_restart">Restart now</string>
     <string name="ext_later">Later</string>
+    <string name="tr_do">Translate</string>
+    <string name="tr_original">Show original</string>
+    <string name="tr_unknown">The language of this article was not recognized</string>
+    <string name="tr_same">This article is already in %1$s</string>
+    <string name="tr_failed">Could not translate. Check the connection and try again</string>
+    <string name="tr_pack">Language pack needed</string>
+    <string name="tr_pack_body">To translate on your phone, download once: %1$s (about %2$d MB).</string>
+    <string name="tr_loading">Downloading the language pack…</string>
+    <string name="tr_from">Translated from %1$s by Google Translate, on your phone</string>
 </resources>

@@ -225,6 +225,7 @@ class AudioService : Service() {
 
     private suspend fun startSpeech(t: Track) {
         val text = withContext(Dispatchers.IO) {
+            Translate.shown[t.id]?.let { return@withContext speechChunks(it.title, it.blocks) }
             val (feed, full) = store.bodies(t.id)
             speechChunks(t.title, htmlToBlocks(full ?: feed, null))
         }

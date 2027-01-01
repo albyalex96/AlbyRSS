@@ -348,4 +348,13 @@
     <string name="ext_ready_body">%1$s si aggiorna al prossimo avvio dell\'app.</string>
     <string name="ext_restart">Riavvia ora</string>
     <string name="ext_later">Più tardi</string>
+    <string name="tr_do">Traduci</string>
+    <string name="tr_original">Mostra originale</string>
+    <string name="tr_unknown">Lingua dell\'articolo non riconosciuta</string>
+    <string name="tr_same">L\'articolo è già in %1$s</string>
+    <string name="tr_failed">Traduzione non riuscita. Controlla la connessione e riprova</string>
+    <string name="tr_pack">Serve un pacchetto lingua</string>
+    <string name="tr_pack_body">Per tradurre sul telefono va scaricato una volta sola: %1$s (circa %2$d MB).</string>
+    <string name="tr_loading">Scarico il pacchetto lingua…</string>
+    <string name="tr_from">Tradotto dalla lingua %1$s con Google Traduttore, sul telefono</string>
 </resources>

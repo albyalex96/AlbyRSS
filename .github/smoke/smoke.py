@@ -131,6 +131,17 @@ def aggiorna():
     time.sleep(8); print("== VERSIONE dopo:", ver(), flush=True); shot("esito"); sh("svc wifi enable; svc data enable"); home(); time.sleep(4); shot("novita"); tap("Start reading", wait=5); shot("fine")
 def firma(): print("== CAMBIO CHIAVE:", adb("install", "-r", "ruotata.apk").decode().split(), flush=True); home(); tap("Sources"); time.sleep(2); shot("dopo-cambio-chiave")
 def longest(): return max((d for d in nodes() if len(d["text"]) > 60 and box(d)[1] > 700 and box(d)[3] < 1900), key=lambda d: len(d["text"]))
+def traduci():
+    sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); time.sleep(4)
+    if any(d["text"] == "Sources" for d in nodes()): print("== lingua inglese: traduzione non provabile", flush=True)
+    tap_node(articles()[0]); time.sleep(8); shot("originale"); tap("Traduci"); time.sleep(4); shot("pacchetto"); tap("Scarica"); time.sleep(4); shot("scarico")
+    for k in range(20):
+        time.sleep(4)
+        if any("Tradotto" in d["text"] for d in nodes()): print("== TRADOTTO dopo", k * 4 + 8, flush=True); break
+    time.sleep(8); shot("tradotto"); swipe(); shot("tradotto-giu"); swipe(); swipe(); shot("tradotto-giu2")
+    tap("Mostra originale"); time.sleep(1); shot("di-nuovo-originale")
+    sh("svc wifi disable; svc data disable"); time.sleep(3); tap("Traduci"); time.sleep(3); shot("senza-rete"); sh("svc wifi enable; svc data enable")
+    print("== LOG", "\n".join(l for l in adb("logcat", "-d").decode("utf8", "replace").splitlines() if "Traduzione non" in l or "nl.translate" in l)[-1500:], flush=True)
 def evidenzia():
     home(); time.sleep(5); tap_node(articles()[0]); time.sleep(8); tap("Highlight"); time.sleep(1); swipe(); shot("evidenzia"); d = longest(); x0, y0, x1, y1 = box(d)
     sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola"); sh(f"input tap {x0+300} {y0+40}"); time.sleep(2); shot("parola-nota"); sh("input keyevent 4"); time.sleep(1); tap("Sentence"); time.sleep(1); sh(f"input tap {x0+200} {y1-40}"); time.sleep(2); shot("frase")
@@ -250,7 +261,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("aggest", aggest), ("gitflic", gitflic), ("estensioni", estensioni), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("traduci", traduci), ("evidenzia", evidenzia), ("ansa", ansa), ("aggest", aggest), ("gitflic", gitflic), ("estensioni", estensioni), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

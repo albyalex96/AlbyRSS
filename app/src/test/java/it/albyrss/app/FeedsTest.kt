@@ -148,6 +148,14 @@ class FeedsTest {
         assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))
     }
 
+    @Test fun linkTradotti() {
+        val h = "See <a href=\"https://x.it/a?b=1&amp;c=2\">the <b>report</b></a> by <a href=\"https://x.it/n\">Ann</a>."
+        assertEquals(listOf("https://x.it/a?b=1&c=2" to "the report", "https://x.it/n" to "Ann"), anchors(h))
+        assertEquals("Vedi <a href=\"https://x.it/a?b=1&amp;c=2\">il rapporto</a> di Anna &amp; <a href=\"https://x.it/n\">Ann</a>.",
+            relink("Vedi il rapporto di Anna & Ann.", listOf("https://x.it/a?b=1&c=2" to listOf("Il rapporto.", "the report"), "https://x.it/n" to listOf("Ann", "Ann"))))
+        assertEquals("a &lt;b&gt;", relink("a <b>", listOf("https://x.it" to listOf("zzz", ""))))
+    }
+
     @Test fun parolaToccata() {
         val t = "L’accesso all'app costa 3,5 euro. Don't panic: l'app è già qui, perché no? 日本"
         fun w(o: String, d: Int = 0) = wordAt(t, t.indexOf(o) + d)?.let { t.substring(it) }

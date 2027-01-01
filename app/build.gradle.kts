@@ -51,5 +51,8 @@ dependencies {
     implementation("androidx.work:work-runtime:2.10.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+    // Traduzione e riconoscimento della lingua, sul telefono.
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     testImplementation("junit:junit:4.13.2")
 }

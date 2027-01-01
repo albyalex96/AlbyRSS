@@ -547,6 +547,33 @@ fun plainText(html: String): String = unescape(
         .replace(Regex("</?[a-zA-Z!][^>]*>"), " ")
 ).replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
 
+// ---------- Traduzione ----------
+
+/** I link di un paragrafo: indirizzo e parole. */
+fun anchors(html: String): List<Pair<String, String>> = Regex("<a href=\"([^\"]*)\">(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(html)
+    .map { unescape(it.groupValues[1]) to plainText(it.groupValues[2]) }.filter { it.second.isNotEmpty() }.toList()
+
+/** Rimette i link nel testo tradotto, dove si ritrova una delle forme possibili delle loro parole. */
+fun relink(text: String, links: List<Pair<String, List<String>>>): String {
+    val spans = mutableListOf<Pair<IntRange, String>>()
+    fun letter(i: Int) = i in text.indices && text[i].isLetterOrDigit()
+    for ((url, forms) in links) for (form in forms.map { it.trim().trimEnd('.', ',', ';', ':') }.filter { it.isNotEmpty() }) {
+        var at = text.indexOf(form, ignoreCase = true)
+        while (at >= 0) {
+            val r = at until at + form.length
+            if (!(letter(at - 1) && letter(at)) && !(letter(r.last) && letter(r.last + 1)) && spans.none { it.first.first <= r.last && r.first <= it.first.last }) { spans += r to url; break }
+            at = text.indexOf(form, at + 1, ignoreCase = true)
+        }
+        if (at >= 0) break
+    }
+    val out = StringBuilder(); var pos = 0
+    for ((r, url) in spans.sortedBy { it.first.first }) {
+        out.append(esc(text.substring(pos, r.first))).append("<a href=\"").append(esc(url)).append("\">").append(esc(text.substring(r))).append("</a>")
+        pos = r.last + 1
+    }
+    return out.append(esc(text.substring(pos))).toString()
+}
+
 // ---------- OPML ----------
 
 fun parseOpml(text: String): List<OpmlFeed> {

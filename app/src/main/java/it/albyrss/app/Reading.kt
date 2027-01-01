@@ -84,6 +84,7 @@ import androidx.compose.material.icons.outlined.Cookie
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.runtime.Composable
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalView
@@ -138,7 +139,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoSession
@@ -161,7 +164,7 @@ fun share(ctx: Context, title: String, url: String) {
 }
 
 /** [warning]: perché si vede il testo del feed e non quello della pagina. */
-private class Content(val blocks: List<Block>, val byline: String, val warning: Int?)
+private class Content(val blocks: List<Block>, val byline: String, val warning: Int?, val translated: Translated? = null)
 
 /** Un articolo alla volta; scorrendo di lato si passa al successivo o al precedente. */
 @Composable
@@ -289,6 +292,38 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
         }
     }
 
+    // Traduzione: vale per il testo che si vede; se quello cambia, si ricomincia.
+    var translated by remember(content) { mutableStateOf<Translated?>(null) }
+    var working by remember(content) { mutableStateOf<Job?>(null) }
+    var fetching by remember(content) { mutableStateOf(false) }
+    var packs by remember(content) { mutableStateOf<Pair<String, List<String>>?>(null) }
+    DisposableEffect(content) { onDispose { working?.cancel(); Translate.shown.remove(a.id) } }
+    fun translate(known: String? = null, load: List<String>? = null) {
+        val c = content ?: return
+        working = scope.launch {
+            try {
+                val to = Translate.target(ctx)
+                val from = known ?: Translate.detect(a.title, c.blocks)
+                if (from == null) { m.message = m.str(R.string.tr_unknown); return@launch }
+                if (from == to) { m.message = m.str(R.string.tr_same, Translate.name(ctx, to)); return@launch }
+                if (load == null) { val need = Translate.missing(listOf(from, to)); if (need.isNotEmpty()) { packs = from to need; return@launch } }
+                else { fetching = true; Translate.download(load); fetching = false }
+                marker = false
+                Translate.run(a.title, c.blocks, from, to) { translated = it; Translate.shown[a.id] = it }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                android.util.Log.w("AlbyRSS", "Traduzione non riuscita", e)
+                translated = null; Translate.shown.remove(a.id); m.message = m.str(R.string.tr_failed)
+            } finally { working = null; fetching = false }
+        }
+    }
+    packs?.let { (from, need) ->
+        AlertDialog(onDismissRequest = { packs = null }, title = { Text(stringResource(R.string.tr_pack)) },
+            text = { Text(stringResource(R.string.tr_pack_body, need.joinToString { Translate.name(ctx, it) }, need.size * 30)) },
+            confirmButton = { TextButton({ packs = null; translate(from, need) }) { Text(stringResource(R.string.download)) } },
+            dismissButton = { TextButton({ packs = null }) { Text(stringResource(R.string.cancel)) } })
+    }
+
     val showWeb = { if (tab == null) newTab(); web = true }
     BackHandler(enabled = web) { if (tab?.canGoBack == true || tab?.fullscreen == true) tab?.back() else if (webFirst || onlyWeb) m.back() else web = false }
 
@@ -314,6 +349,14 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                 Spacer(Modifier.weight(1f))
                 if (web) ExtensionMenu()
                 if (a.audio != null) Surface(Modifier.size(46.dp), RoundedCornerShape(16.dp), button, p.ink) { DownloadButton(a, 46.dp) }
+                if (!web && content?.blocks?.any { it is Block.Text } == true) {
+                    val on = translated != null
+                    if (working != null) Surface({ working?.cancel(); working = null; translated = null; Translate.shown.remove(a.id) }, Modifier.size(46.dp).semantics { contentDescription = m.str(R.string.cancel) }, shape = RoundedCornerShape(16.dp), color = button, contentColor = p.ink) {
+                        Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), p.ink, 2.dp) }
+                    } else SquareButton(Icons.Outlined.Translate, stringResource(if (on) R.string.tr_original else R.string.tr_do), color = if (on) p.accent else button, tint = if (on) p.onAccent else p.ink) {
+                        if (on) { translated = null; Translate.shown.remove(a.id) } else translate()
+                    }
+                }
                 if (hasLink) Surface({ if (web) web = false else showWeb() }, Modifier.height(46.dp), shape = RoundedCornerShape(16.dp), color = button, contentColor = p.ink) {
                     Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), Alignment.Center) { Text(stringResource(if (web) R.string.view_text else R.string.view_page), style = MaterialTheme.typography.labelLarge) }
                 }
@@ -329,6 +372,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                     }
                 }
             }
+            if (fetching && !web) Text(stringResource(R.string.tr_loading), Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp), style = MaterialTheme.typography.labelLarge, color = p.soft)
             // Quanto manca alla fine dell'articolo.
             if (!web && content != null) {
                 val f by animateFloatAsState(progress, label = "lettura")
@@ -353,7 +397,8 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
                         Text(stringResource(if (mine && Audio.playing) R.string.pause else R.string.listen), style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                if (!web) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else p.raised, tint = if (marker) p.onAccent else p.ink) {
+                // Le evidenziazioni si riferiscono al testo originale.
+                if (!web && translated == null) SquareButton(Icons.Outlined.BorderColor, stringResource(R.string.highlight), size = 56.dp, color = if (marker) p.accent else p.raised, tint = if (marker) p.onAccent else p.ink) {
                     marker = !marker; if (marker) m.message = m.str(R.string.highlight_tip)
                 }
                 val starLabel = stringResource(if (a.starred) R.string.unstar else R.string.star)
@@ -371,7 +416,7 @@ private fun ReaderPage(m: AppModel, a: Article, onWeb: (Boolean) -> Unit, listen
             if (t != null && (web || content == null)) GeckoPane(t.session, Modifier.fillMaxSize().imePadding())
             if (web) t?.let { PageProgress(it) }
             else Box(Modifier.fillMaxSize().background(p.card)) {
-                val c = content
+                val c = content?.let { c -> translated?.let { Content(it.blocks, c.byline, c.warning, it) } ?: c }
                 if (c == null) Preparing(m, a) else ArticleText(m, a, c, marks, marker, { quote, place, old -> if (old != null) editing = old else store { addNote(a.id, quote, "", place) } }, { editing = it }, { progress = it }, { list, at -> photo = list to at }) { showWeb() }
             }
         }
@@ -489,7 +534,13 @@ private fun ArticleText(m: AppModel, a: Article, c: Content, marks: List<Note>, 
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             item {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Header(m, a, c.byline)
+                    Header(m, c.translated?.let { a.copy(title = it.title) } ?: a, c.byline)
+                    c.translated?.let { t ->
+                        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.Translate, null, Modifier.size(18.dp), LocalPalette.current.soft)
+                            Text(stringResource(R.string.tr_from, Translate.name(LocalContext.current, t.from)), style = MaterialTheme.typography.labelLarge, color = LocalPalette.current.soft)
+                        }
+                    }
                     if (c.warning != null) Row(
                         Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).widthIn(max = 680.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(14.dp),
                         Arrangement.spacedBy(12.dp),
