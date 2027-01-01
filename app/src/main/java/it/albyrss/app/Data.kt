@@ -67,7 +67,7 @@ sealed interface Filter {
     data class OfFeed(val id: Long) : Filter
 }
 
-class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 6) {
+class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyrss.db", null, 7) {
     override fun onConfigure(db: SQLiteDatabase) {
         db.setForeignKeyConstraintsEnabled(true)
         db.enableWriteAheadLogging()
@@ -86,7 +86,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         version4(db)
         version5(db)
         version6(db)
+        version7(db)
     }
+
+    /** Icone scelte per le cartelle; senza riga l'icona è automatica. */
+    private fun version7(db: SQLiteDatabase) = db.execSQL("CREATE TABLE folders(name TEXT PRIMARY KEY, icon TEXT NOT NULL)")
 
     /** Foto grande trovata aprendo la pagina: molti feed non ne hanno, o ne hanno una minuscola. */
     private fun version6(db: SQLiteDatabase) = db.execSQL("ALTER TABLE items ADD COLUMN photo TEXT")
@@ -124,6 +128,7 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         if (old < 4) version4(db)
         if (old < 5) version5(db)
         if (old < 6) version6(db)
+        if (old < 7) version7(db)
     }
 
     private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
@@ -301,6 +306,11 @@ class Store private constructor(val ctx: Context) : SQLiteOpenHelper(ctx, "albyr
         writableDatabase.insertWithOnConflict("feeds", null, ContentValues().apply {
             put("url", url); put("title", title.ifBlank { url }); put("site", site); put("folder", folder.trim()); put("reddit", if (reddit) 1 else 0)
         }, SQLiteDatabase.CONFLICT_IGNORE).takeIf { it > 0 }
+
+    fun folderIcons(): Map<String, String> = readableDatabase.rawQuery("SELECT name, icon FROM folders", null).use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1)) } }
+    fun setFolderIcon(name: String, icon: String?) =
+        if (icon == null) writableDatabase.execSQL("DELETE FROM folders WHERE name = ?", arrayOf<Any>(name))
+        else writableDatabase.execSQL("INSERT OR REPLACE INTO folders(name, icon) VALUES(?, ?)", arrayOf<Any>(name, icon))
 
     fun editFeed(id: Long, title: String, folder: String, notify: Boolean, mode: OpenMode) =
         writableDatabase.execSQL("UPDATE feeds SET title = ?, folder = ?, notify = ?, mode = ? WHERE id = ?", arrayOf<Any>(title, folder.trim(), if (notify) 1 else 0, mode.ordinal, id))

@@ -622,3 +622,119 @@ fun htmlToBlocks(html: String, base: String?): List<Block> {
     flush()
     return out
 }
+
+// ---------- Icone delle cartelle ----------
+
+/** [group]: titolo della sezione nel selettore; [words]: per cercarla e per proporla dal nome della cartella. */
+class IconInfo(val name: String, val group: Int, val words: List<String>)
+
+private const val ICON_WORDS = """
+Newspaper|0|giornali giornale notizie news quotidiani attualita stampa newspapers press
+Campaign|0|annunci breaking ultima ora comunicati announcements
+Public|0|mondo esteri internazionale world global internazionali estero
+Flag|0|italia nazionale interni nazione country national paese
+LocationCity|0|citta roma milano napoli torino cronaca locale local city regione regionale
+LocationOn|0|luogo zona vicino posti places near
+HowToVote|0|politica elezioni voto politics elections
+AccountBalance|0|istituzioni governo parlamento stato government unione europa europe
+Gavel|0|giustizia diritto legge leggi law legal
+RecordVoiceOver|0|opinioni editoriali commenti opinion voci interviste
+TrendingUp|1|economia finanza borsa mercati economy finance markets investimenti
+Euro|1|euro soldi risparmio denaro
+AttachMoney|1|dollaro money cash
+Savings|1|risparmi budget savings
+CurrencyBitcoin|1|crypto criptovalute bitcoin blockchain
+Work|1|lavoro work jobs carriera
+Business|1|aziende imprese business industria companies
+ShoppingCart|1|shopping acquisti spesa
+LocalOffer|1|offerte sconti deals coupon
+Home|1|casa immobiliare home arredamento
+Computer|2|tecnologia tech informatica computer pc hardware technology
+Smartphone|2|smartphone telefoni cellulari mobile phone
+Android|2|android google
+Code|2|programmazione sviluppo codice coding dev developer software
+SmartToy|2|ai ia robot intelligenza artificiale
+Security|2|sicurezza privacy security cyber
+Memory|2|chip processori elettronica electronics
+Cloud|2|cloud server hosting
+Extension|2|estensioni extension addon plugin firefox
+Language|2|internet web siti browser
+Science|3|scienza scienze science ricerca chimica
+RocketLaunch|3|spazio space nasa astronomia razzi
+Biotech|3|biologia biotech genetica
+Psychology|3|psicologia mente psychology filosofia
+Calculate|3|matematica math fisica
+School|3|scuola universita istruzione studio education school
+Lightbulb|3|idee curiosita ideas invenzioni
+Eco|3|ambiente ecologia clima environment climate green sostenibilita
+WbSunny|3|meteo tempo weather
+MedicalServices|3|salute medicina health medical sanita
+SportsSoccer|4|calcio sport sports football soccer fantacalcio
+SportsBasketball|4|basket nba basketball pallacanestro
+SportsTennis|4|tennis padel
+SportsMotorsports|4|formula motogp f1 motori motorsport
+SportsVolleyball|4|volley pallavolo
+SportsRugby|4|rugby
+DirectionsBike|4|ciclismo bici cycling bike
+DownhillSkiing|4|sci neve ski snowboard
+Pool|4|nuoto piscina swimming
+FitnessCenter|4|palestra fitness allenamento gym
+EmojiEvents|4|trofei gare olimpiadi champions
+Movie|5|cinema film movies
+LiveTv|5|tv televisione serie series streaming
+MusicNote|5|musica music concerti
+Headphones|5|audio ascolto
+Mic|5|podcast radio
+TheaterComedy|5|teatro comicita spettacolo theater umorismo satira
+Palette|5|arte design art grafica
+PhotoCamera|5|fotografia foto photography
+AutoStories|5|libri lettura books letteratura romanzi fumetti
+HistoryEdu|5|storia history
+SportsEsports|5|giochi videogiochi games gaming playstation xbox nintendo
+Casino|5|boardgame giochi tavolo dadi
+Forum|5|forum community comunita social discussioni
+PlayCircle|5|video youtube canali
+Restaurant|6|cucina cibo ricette food cooking recipes
+LocalPizza|6|pizza
+LocalCafe|6|caffe coffee bar
+WineBar|6|vino wine birra
+Flight|6|viaggi travel voli vacanze
+BeachAccess|6|mare spiaggia beach estate
+Hiking|6|montagna trekking escursioni hiking
+DirectionsCar|6|auto macchine cars automobili
+TwoWheeler|6|moto scooter motorcycle
+Train|6|treni trasporti transport train
+Pets|6|animali cani gatti pets animals
+LocalFlorist|6|giardino piante fiori garden
+Checkroom|6|moda fashion vestiti style stile
+Spa|6|benessere bellezza wellness beauty
+ChildCare|6|bambini famiglia kids family genitori
+Handyman|6|faidate bricolage diy riparazioni
+Church|6|chiesa religione vaticano religion
+Folder|7|cartella folder
+Star|7|preferiti importanti favorites stelle
+Bookmark|7|segnalibri salvati bookmark
+Favorite|7|cuore amore love
+Bolt|7|veloci rapide energia
+Whatshot|7|tendenze trending popolari hot
+Visibility|7|daleggere vedere watch
+Schedule|7|dopo later orario
+Inbox|7|varie altro misc other
+Tag|7|argomenti temi topics tag
+RssFeed|7|rss feed blog
+"""
+val FOLDER_ICONS: List<IconInfo> = ICON_WORDS.trim().lines().map { l -> val (n, g, w) = l.split('|'); IconInfo(n, g.toInt(), w.split(' ')) }
+
+private fun iconWords(s: String) = Regex("[\\p{L}\\p{N}]+").findAll(fold(s)).map { it.value }.toList()
+
+/** L'icona più adatta al nome della cartella; null se non si capisce. */
+fun guessIcon(folder: String): String? {
+    for (w in iconWords(folder)) FOLDER_ICONS.find { w in it.words }?.let { return it.name }
+    for (w in iconWords(folder)) if (w.length >= 5) FOLDER_ICONS.find { i -> i.words.any { it.length >= 5 && (it.startsWith(w.dropLast(1)) || w.startsWith(it.dropLast(1))) } }?.let { return it.name }
+    return null
+}
+
+fun searchIcons(query: String): List<IconInfo> {
+    val q = iconWords(query)
+    return if (q.isEmpty()) FOLDER_ICONS else FOLDER_ICONS.filter { i -> q.all { w -> i.words.any { it.startsWith(w) } || i.name.lowercase().contains(w) } }
+}

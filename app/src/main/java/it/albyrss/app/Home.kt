@@ -170,6 +170,7 @@ private fun HomeHeader(m: AppModel, search: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (m.tab == Tabs.TODAY && m.filter == Filter.All) DayIcon(Modifier.size(32.dp))
+            (m.filter as? Filter.Folder)?.let { if (m.tab == Tabs.TODAY) Icon(folderIcon(m, it.name), null, Modifier.size(32.dp), LocalPalette.current.accent) }
             Text(title(m), Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = (-0.8).sp, lineHeight = 36.sp))
             SquareButton(Icons.Outlined.Search, stringResource(R.string.search), onClick = search)
             Box {
@@ -221,6 +222,7 @@ fun WideAction(icon: ImageVector, title: String, body: String, onClick: () -> Un
 private fun Sources(m: AppModel) {
     val p = LocalPalette.current
     var editing by remember { mutableStateOf<Feed?>(null) }
+    var iconFor by remember { mutableStateOf<String?>(null) }
     var collapsed by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val news = m.feeds.filter { !it.isReddit }
     val pick = { f: Filter -> m.pick(f) }
@@ -238,6 +240,13 @@ private fun Sources(m: AppModel) {
             val hidden = folder in collapsed
             item(key = "folder/$folder") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (folder.isNotEmpty()) {
+                        val label = stringResource(R.string.icon_for, folder)
+                        Surface({ iconFor = folder }, Modifier.size(38.dp).semantics { contentDescription = label }, shape = RoundedCornerShape(12.dp), color = p.raised, contentColor = p.ink) {
+                            Box(contentAlignment = Alignment.Center) { Icon(folderIcon(m, folder), null, Modifier.size(20.dp)) }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Text(folder.ifEmpty { stringResource(R.string.no_folder) }, Modifier.weight(1f).clickable(enabled = folder.isNotEmpty()) { pick(Filter.Folder(folder)) }.padding(vertical = 10.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     IconButton(onClick = { collapsed = if (hidden) collapsed - folder else collapsed + folder }) { Icon(if (hidden) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess, folder) }
                 }
@@ -256,6 +265,7 @@ private fun Sources(m: AppModel) {
         }
     }
     editing?.let { EditFeed(m, it) { editing = null } }
+    iconFor?.let { f -> IconPicker(f, m.folderIcons[f], { m.setFolderIcon(f, it) }) { iconFor = null } }
 }
 
 @Composable
@@ -303,7 +313,7 @@ private fun FeedRow(f: Feed, onClick: () -> Unit, onEdit: () -> Unit) {
 @Composable
 private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
     var title by remember { mutableStateOf(f.title) }
-    var folder by remember { mutableStateOf(f.folder) }
+    val folder = remember { FolderChoice(f.folder) }
     var notify by remember { mutableStateOf(f.notify) }
     var mode by remember { mutableStateOf(f.mode) }
     val ask = rememberNotificationRequest(m)
@@ -325,7 +335,7 @@ private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 f.error?.let { Text(stringResource(R.string.feed_error, it), color = MaterialTheme.colorScheme.error) }
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true)
-                if (!f.isReddit) OutlinedTextField(folder, { folder = it }, label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
+                if (!f.isReddit) FolderPicker(m, folder)
                 if (!f.isReddit) Row(Modifier.fillMaxWidth().clickable { notify = !notify; if (notify) ask() }, verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.notify_feed), Modifier.weight(1f)); Switch(notify, { notify = it; if (it) ask() })
                 }
@@ -337,7 +347,7 @@ private fun EditFeed(m: AppModel, f: Feed, done: () -> Unit) {
                 TextButton(onClick = { confirm = true }) { Text(stringResource(R.string.unfollow), color = MaterialTheme.colorScheme.error) }
             }
         },
-        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder, notify, mode); done() }) { Text(stringResource(R.string.save)) } },
+        confirmButton = { TextButton(enabled = title.isNotBlank(), onClick = { m.edit(f.id, title.trim(), folder.commit(m), notify, mode); done() }) { Text(stringResource(R.string.save)) } },
         dismissButton = { TextButton(onClick = done) { Text(stringResource(R.string.cancel)) } },
     )
 }

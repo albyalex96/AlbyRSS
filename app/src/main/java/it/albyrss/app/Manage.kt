@@ -123,18 +123,18 @@ private val COMMUNITIES = listOf(
 fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(m, R.string.add_feed) { pad ->
     var tab by remember { mutableIntStateOf(if (podcastTab) 2 else 0) }
     var text by remember { mutableStateOf(initial) }
-    var folder by remember { mutableStateOf("") }
+    val folder = remember { FolderChoice("") }
     var busy by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<Pair<String, String>?>(null) }
     var podcasts by remember { mutableStateOf<List<Sync.Podcast>?>(null) }
     val scope = rememberCoroutineScope()
     val finish = { key: String, e: String? -> busy = null; error = e?.let { key to it } }
-    fun add(url: String) { busy = url; error = null; m.add(url, folder) { finish(url, it); if (it == null && url == text) text = "" } }
+    fun add(url: String) { busy = url; error = null; m.add(url, folder.commit(m)) { finish(url, it); if (it == null && url == text) text = "" } }
     fun main() {
         val t = text
         when (tab) {
             0, 3 -> add(t)
-            1 -> { busy = t; error = null; m.followWords(t, folder) { finish(t, it); if (it == null) text = "" } }
+            1 -> { busy = t; error = null; m.followWords(t, folder.commit(m)) { finish(t, it); if (it == null) text = "" } }
             else -> {
                 busy = t; error = null
                 scope.launch {
@@ -171,7 +171,7 @@ fun AddScreen(m: AppModel, initial: String, podcastTab: Boolean = false) = Page(
                 }
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text(stringResource(listOf(R.string.add_hint, R.string.words_hint, R.string.podcast_hint, R.string.social_hint)[tab])) })
-                OutlinedTextField(folder, { folder = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.folder_hint)) }, singleLine = true)
+                FolderPicker(m, folder)
                 Button(onClick = { main() }, Modifier.fillMaxWidth(), colors = brand(), enabled = text.isNotBlank() && busy == null) {
                     if (busy != null && busy == text) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else Text(stringResource(if (tab == 2) R.string.search else R.string.follow))

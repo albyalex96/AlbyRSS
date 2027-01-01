@@ -64,6 +64,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var markWord by mutableStateOf(prefs.getBoolean("markWord", true)); private set
     fun changeKeepUnread(v: Int) { keepUnread = v; prefs.edit().putInt("keepUnread", v).apply() }
     fun changeMarkWord(v: Boolean) { markWord = v; prefs.edit().putBoolean("markWord", v).apply() }
+    val folders: List<String> get() = feeds.map { it.folder }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+    var folderIcons by mutableStateOf<Map<String, String>>(emptyMap()); private set
+    private var iconJob: Job? = null
+    fun setFolderIcon(name: String, icon: String?) {
+        folderIcons = if (icon == null) folderIcons - name else folderIcons + (name to icon)
+        val before = iconJob
+        iconJob = viewModelScope.launch(Dispatchers.IO) { before?.join(); store.setFolderIcon(name, icon) }
+    }
+
     /** Articolo aperto nella schermata di lettura. */
     var readingIndex: Int? = null
     var visible = false
@@ -123,7 +132,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val f = filter; val u = unreadOnly; val q = query
         loading = viewModelScope.launch {
             if (q.isNotEmpty()) kotlinx.coroutines.delay(200) // mentre si scrive
+            iconJob?.join()
+            val icons = withContext(Dispatchers.IO) { store.folderIcons() }
             val (fs, list) = withContext(Dispatchers.IO) { store.feeds() to store.articles(f, u, q) }
+            folderIcons = icons
             feeds = fs
             articles.clear(); articles.addAll(list)
             loaded = true

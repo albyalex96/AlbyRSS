@@ -140,7 +140,7 @@ private fun RuleDialog(m: AppModel, r: Rule, done: () -> Unit) {
                     OutlinedButton(onClick = { where = true }) { Text(scopeName(m, d), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     DropdownMenu(where, { where = false }) {
                         DropdownMenuItem({ Text(stringResource(R.string.rule_everywhere)) }, { d = d.copy(feedId = null, folder = null); where = false })
-                        for (f in m.feeds.map { it.folder }.filter { it.isNotEmpty() }.distinct()) DropdownMenuItem({ Text(f, fontWeight = FontWeight.SemiBold) }, { d = d.copy(feedId = null, folder = f); where = false })
+                        for (f in m.folders) DropdownMenuItem({ Text(f, fontWeight = FontWeight.SemiBold) }, { d = d.copy(feedId = null, folder = f); where = false }, leadingIcon = { Icon(folderIcon(m, f), null) })
                         for (f in m.feeds.filter { !it.isReddit }) DropdownMenuItem({ Text(f.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, { d = d.copy(feedId = f.id, folder = null); where = false })
                     }
                 }

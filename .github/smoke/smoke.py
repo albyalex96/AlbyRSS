@@ -208,6 +208,11 @@ def link():
             n += 1; shot(f"prima-{n}"); sh(f"input tap {at[0]} {at[1]}"); time.sleep(14); shot(f"link-{n}"); sh("input keyevent 4"); time.sleep(4); shot(f"ritorno-{n}")
         home(); time.sleep(3); swipe()
         if n == 3: break
+def cartelle():
+    home(); tap("Sources"); tap("Follow something new"); time.sleep(2); shot("aggiungi"); tap("New"); time.sleep(1); sh("input text Viaggi"); time.sleep(2); shot("nuova"); tap("Choose the icon"); time.sleep(3); shot("icone")
+    f = next((d for d in nodes() if "EditText" in d["class"]), None); tap_node(f); sh("input text mont"); time.sleep(2); shot("cerca-icona"); tap("montagna"); time.sleep(2); shot("scelta"); sh("input keyevent 4"); time.sleep(1)
+    b = next((d for d in nodes() if d["text"] == "Follow" and box(d)[1] > 900), None) or [d for d in nodes() if d["text"] == "Follow"][-1]; tap_node(b); time.sleep(8); shot("aggiunta"); home(); tap("Sources"); time.sleep(3); shot("fonti-cartelle"); swipe(); shot("fonti-cartelle-2")
+    tap("Edit"); time.sleep(2); shot("modifica"); tap("Cancel"); tap("Icon for Viaggi"); time.sleep(3); shot("cambia"); tap("Automatic"); time.sleep(2); shot("automatica"); tap("Viaggi"); time.sleep(3); shot("oggi-cartella")
 V0 = ver(); home(); tap("Start reading", wait=6)
 def avvii():
     adb("logcat", "-c"); bad = 0
@@ -215,7 +220,7 @@ def avvii():
         sh(f"am force-stop {PKG}"); sh(f"am start -W -n {PKG}/.MainActivity"); time.sleep(3)
         if not sh("pidof " + PKG).strip(): bad += 1
     print("== AVVII falliti:", bad, "su 15; eccezioni:", adb("logcat", "-d").decode("utf8", "replace").count("FATAL EXCEPTION"), flush=True)
-for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
+for n_, f_ in [("avvii", avvii), ("gesti", gesti), ("salva", salva), ("social", social), ("podcast", podcast), ("rassegna", rassegna), ("regole", regole), ("widget", widget), ("copia", copia), ("reddit", reddit), ("aggiorna", aggiorna), ("firma", firma), ("evidenzia", evidenzia), ("ansa", ansa), ("cartelle", cartelle), ("link", link), ("foto", foto), ("sonda", sonda), ("cerca", cerca), ("spazio", spazio)]:
     if not os.environ.get("STEPS") or n_ in os.environ["STEPS"]: step(n_, f_)
 sh(f"cmd locale set-app-locales {PKG} --locales it"); home(); tap("Fonti", wait=8) or tap("Sources", wait=5); tap("Impostazioni", wait=8) or tap("Settings", wait=5); time.sleep(3); shot("italiano")
 log = adb("logcat", "-d").decode("utf8", "replace")

@@ -34,6 +34,7 @@ object Backup {
         val kept = "i.starred = 1 OR i.id IN (SELECT item_id FROM notes)"
         return JSONObject().put("kind", KIND).put("version", 1).put("settings", settings)
             .put("feeds", db.list("SELECT url, title, site, folder, reddit, notify, mode FROM feeds"))
+            .put("folders", db.list("SELECT name, icon FROM folders"))
             .put("rules", db.list("SELECT r.words, r.in_text, r.folder, r.action, f.url AS feed FROM rules r LEFT JOIN feeds f ON f.id = r.feed_id"))
             .put("items", db.list("SELECT f.url AS feed, ${ITEM.joinToString { "i.$it AS $it" }} FROM items i JOIN feeds f ON f.id = i.feed_id WHERE $kept"))
             .put("notes", db.list("SELECT f.url AS feed, i.guid, n.quote, n.note, n.place, n.created FROM notes n JOIN items i ON i.id = n.item_id JOIN feeds f ON f.id = i.feed_id"))
@@ -59,6 +60,7 @@ object Backup {
                 if (id != null) db.update("feeds", v, "id = ?", arrayOf("$id"))
                 else db.insert("feeds", null, v.apply { put("url", url); put("site", f.text("site")); put("reddit", f.optInt("reddit")) })
             }
+            for (f in rows("folders")) db.insertWithOnConflict("folders", null, ContentValues().apply { put("name", f.getString("name")); put("icon", f.getString("icon")) }, SQLiteDatabase.CONFLICT_REPLACE)
             for (i in rows("items")) {
                 val f = feed(i.getString("feed")) ?: continue
                 val v = ContentValues()

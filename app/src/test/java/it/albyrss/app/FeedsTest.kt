@@ -113,6 +113,13 @@ class FeedsTest {
         assertTrue(readable("https://netflix.com/notizia"))
     }
 
+    @Test fun iconeCartelle() {
+        for ((name, icon) in mapOf("Sport" to "SportsSoccer", "📰 Giornali" to "Newspaper", "Tecnologia" to "Computer", "Città" to "LocationCity", "Notizie tech" to "Newspaper", "Viaggio" to "Flight", "AI" to "SmartToy", "Scientifici" to null, "xyz" to null, "" to null))
+            if (icon != null) assertEquals(name, icon, guessIcon(name)) else if (name != "Scientifici") assertNull(name, guessIcon(name))
+        assertEquals(FOLDER_ICONS.size, FOLDER_ICONS.map { it.name }.toSet().size)
+        assertTrue(searchIcons("calc").any { it.name == "SportsSoccer" }); assertEquals(FOLDER_ICONS, searchIcons(" ")); assertTrue(searchIcons("zzz").isEmpty())
+    }
+
     @Test fun stessaPagina() {
         assertTrue(samePage("https://www.ansa.it/a/b.html?x=1#c", "http://ansa.it/a/b.html")); assertTrue(samePage("https://x.it/a/", "https://x.it/a"))
         assertFalse(samePage("https://www.ansa.it/a/b.html", "https://www.ansa.it/a/c.html"))
